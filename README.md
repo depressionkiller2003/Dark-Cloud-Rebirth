@@ -2,7 +2,7 @@
 
 An unofficial fan project built with Unreal Engine 5.8 for Windows. The current playtest covers the main menu, opening storybook, character naming and the fully voiced Dark Shrine. The 4-minute 52-second cinematic returns to the title screen. Norune Village is in development.
 
-**v0.6.0 · Private source preview · Unreal Engine 5.8 · Windows x64**
+**v0.6.1 · Private source preview · Unreal Engine 5.8 · Windows x64**
 
 [Release history](CHANGELOG.md) · [Build report](Docs/BUILD_STATUS.md) · [Development](Docs/DEVELOPMENT.md) · [Credits](CREDITS.txt)
 
@@ -14,12 +14,15 @@ This repository tracks the C++ project, menu tests, Windows tooling and mainland
 | 0.3–0.4 | Book sequence, portrait and editable naming screen |
 | 0.5 | Menu audio and journal management |
 | 0.6 | Dark Shrine, timed dialogue, 33 voice cues, autosave and display controls |
+| 0.6.1 | Norune terrain preview and display-mode rollback fix |
 
 ## Play the local build
 
 Run **DarkCloudRebirth.exe** from the project root. Keep the two game folders inside **Distribution â†’ Latest Game â†’ Windows** together. The launcher needs both DarkCloudRebirth and Engine.
 
 Select **New Game**, choose an empty journal, read the book and confirm a name. To watch just the cinematic, use **Mini Builds â†’ Test Dark Shrine Standalone.cmd**.
+
+Select **Norune Preview** to explore the unfinished terrain independently of the story. Look with the mouse, fly with WASD, ascend with E, descend with Q and accelerate with Shift. Esc returns to the title. The preview leaves journals unchanged.
 
 The local build has ten manual journals and one shared autosave. With autosave on, the cinematic saves every minute and at completion. Deleting a save requires confirmation and creates no backup.
 

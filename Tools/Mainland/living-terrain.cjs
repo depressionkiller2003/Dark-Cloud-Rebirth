@@ -2,7 +2,8 @@
 const fs=require("node:fs"),path=require("node:path"),sharp=require("sharp");
 const root=path.resolve(__dirname,"../.."),out=path.join(root,"output/Mainland");
 const plan=JSON.parse(fs.readFileSync(path.join(out,"Mainland.json")));
-const raw=fs.readFileSync(path.join(root,"BuildLogs/MainlandLab/Mainland.r16"));
+const terrain=path.join(root,"BuildLogs/NoruneTerrain/Mainland.r16");
+const raw=fs.readFileSync(fs.existsSync(terrain)?terrain:path.join(root,"BuildLogs/MainlandLab/Mainland.r16"));
 const n=Math.sqrt(raw.length/2), size=plan.size_m;
 if(n!==2017||size!==8000)throw Error("Check landscape import transform before rebuilding");
 const rivers=JSON.parse(fs.readFileSync(path.join(__dirname,"plan.py"),"utf8").match(/^rivers=(\[[\s\S]*?\])\s*^doors=/m)[1].replaceAll('(', '[').replaceAll(')', ']'));
@@ -50,4 +51,3 @@ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
 }
 for(const [data,name] of [[rgb,"Relief"],[mist,"Mist"]])
  sharp(data,{raw:{width:n,height:n,channels:3}}).jpeg({quality:94,chromaSubsampling:"4:4:4"}).toFile(path.join(out,name+".jpg")).catch(e=>{console.error(e);process.exitCode=1});
-

@@ -151,6 +151,7 @@ private:
     int32 OptionsTab = 0;
     double VideoConfirmDeadline = 0.0;
     void RevertGraphicsPreview();
+    virtual void Tick(float DeltaSeconds) override;
     int32 ActiveSlot = -1;
     int64 PendingCompletion = 0;
     bool bTransitionStarted = false;

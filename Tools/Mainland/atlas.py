@@ -9,7 +9,8 @@ planning=args.through is None
 seen=list(sites) if planning else list(sites)[:list(sites).index(args.through)+1]
 rng=np.random.default_rng(251)
 random.seed(22)
-z=np.fromfile(lab/'Mainland.r16','<u2').reshape(N,N).astype('f')/64-292
+terrain=root/'BuildLogs/NoruneTerrain/Mainland.r16'
+z=np.fromfile(terrain if terrain.exists() else lab/'Mainland.r16','<u2').reshape(N,N).astype('f')/64-292
 y,x=np.ogrid[0:N,0:N];y=y.astype('f')*scale;x=x.astype('f')*scale
 def noise(k):
  return np.asarray(Image.fromarray(rng.standard_normal((k,k)).astype('f')).resize((N,N),Image.Resampling.BICUBIC))
@@ -138,5 +139,3 @@ for gap in [9,16]:d.rectangle((gap,gap,N-gap,N-gap),outline=gold,width=3 if gap=
 destination='Mainland' if planning else 'PlayerMap'
 im.save(out/(destination+'.png'))
 im.resize((920,920),Image.Resampling.LANCZOS).save(lab/(destination+'-proof.png'))
-
-

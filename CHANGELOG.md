@@ -2,6 +2,11 @@
 
 These entries describe earlier Windows previews. See [the playtest guide](README.md) for current controls and save behaviour. See [credits](CREDITS.txt) for artwork and audio sources.
 
+## 0.6.1 — Norune terrain preview
+
+- Added a free camera for Norune with three approaches, a river crossing and animated water. New Game retains the existing story sequence.
+- Moved the 15-second display rollback out of HUD drawing and guarded against an unavailable canvas during window changes.
+
 ## 0.6.0 — Dark Shrine source preview
 
 - Capped menu rendering at 60 FPS while respecting lower limits. Render scale displays Auto for the engine default.

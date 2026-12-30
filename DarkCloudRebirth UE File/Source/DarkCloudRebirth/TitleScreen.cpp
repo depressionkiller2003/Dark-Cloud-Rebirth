@@ -378,6 +378,7 @@ void ARebirthTitleHUD::BeginPlay()
 
 void ARebirthTitleHUD::EndPlay(const EEndPlayReason::Type Reason)
 {
+    SetActorTickEnabled(false);
     // Loading a journal can travel straight from the menu to the shrine.
     SetMenuFrameLimit(false);
     if (ChimeAudio) ChimeAudio->Stop();
@@ -421,7 +422,7 @@ int32 ARebirthTitleHUD::SelectionCount() const
     if (Screen == ERebirthScreen::ConfirmName) return 3;
     if (Screen == ERebirthScreen::OpeningBook) return 1;
     if (Screen == ERebirthScreen::JourneyCreated) return 1;
-    return 4;
+    return Screen == ERebirthScreen::Menu ? 5 : 4;
 }
 
 bool ARebirthTitleHUD::SelectionEnabled(int32 Index) const
@@ -739,7 +740,8 @@ void ARebirthTitleHUD::ActivateSelection()
         case 0: OpenScreen(ERebirthScreen::NewGameSlots); break;
         case 1: OpenScreen(ERebirthScreen::LoadGameSlots); break;
         case 2: OpenScreen(ERebirthScreen::Options); break;
-        case 3: UKismetSystemLibrary::QuitGame(this, PlayerOwner, EQuitPreference::Quit, false); break;
+        case 3: UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/World/Overworld/L_Mainland")), true, TEXT("game=/Script/DarkCloudRebirth.NorunePreviewMode")); break;
+        case 4: UKismetSystemLibrary::QuitGame(this, PlayerOwner, EQuitPreference::Quit, false); break;
         }
         return;
     }
@@ -1045,7 +1047,7 @@ void ARebirthTitleHUD::DrawInterface()
 {
     if (Screen == ERebirthScreen::Menu)
     {
-        const TCHAR* Labels[] = {TEXT("New Game"), TEXT("Load Game"), TEXT("Options"), TEXT("Exit")};
+        const TCHAR* Labels[] = {TEXT("New Game"), TEXT("Load Game"), TEXT("Options"), TEXT("Norune Preview"), TEXT("Exit")};
         auto Line = [this](float X1, float Y1, float X2, float Y2, FLinearColor Color, float Thickness)
         {
             DrawLine(UIOrigin.X + X1 * UIScale, UIOrigin.Y + Y1 * UIScale,
@@ -1063,15 +1065,15 @@ void ARebirthTitleHUD::DrawInterface()
                     Highlighted ? 2 : 1);
             }
         };
-        for (int32 Index = 0; Index < 4; ++Index)
+        for (int32 Index = 0; Index < 5; ++Index)
         {
-            const float Y = 638 + Index * 54;
+            const float Y = 609 + Index * 52;
             const bool Enabled = SelectionEnabled(Index);
             const bool Highlighted = Selected == Index && Enabled;
-            Rule(Y + 27, Highlighted);
+            Rule(Y + 26, Highlighted);
             if (Highlighted)
             {
-                Rule(Y - 27, true);
+                Rule(Y - 26, true);
                 for (float X : {610.0f, 990.0f})
                 {
                     Line(X, Y - 12, X + 12, Y, Gold, 2);
@@ -1083,7 +1085,7 @@ void ARebirthTitleHUD::DrawInterface()
             }
             Text(Labels[Index], 800, Y, 32, Enabled ? Cream : Muted);
             if (Enabled && bInputReady)
-                AddHitBox(UIOrigin + FVector2D(520, Y - 27) * UIScale, FVector2D(560, 54) * UIScale,
+                AddHitBox(UIOrigin + FVector2D(520, Y - 26) * UIScale, FVector2D(560, 52) * UIScale,
                     FName(*FString::Printf(TEXT("Choice_%d"), Index)), true);
         }
     }
@@ -1599,10 +1601,18 @@ void ARebirthTitleHUD::DrawJournals()
     if (Entrance < 1)
         DrawRect(FLinearColor(0.008f, 0.006f, 0.018f, 1 - Entrance), 0, 0, Canvas->SizeX, Canvas->SizeY);
 }
+void ARebirthTitleHUD::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    // A resolution change can re-enter viewport drawing and invalidate the HUD canvas.
+    if (VideoConfirmDeadline > 0.0 && FPlatformTime::Seconds() >= VideoConfirmDeadline)
+        RevertGraphicsPreview();
+}
+
 void ARebirthTitleHUD::DrawHUD()
 {
     Super::DrawHUD();
-    if (VideoConfirmDeadline > 0.0 && FPlatformTime::Seconds() >= VideoConfirmDeadline) RevertGraphicsPreview();
+    if (!Canvas || Canvas->SizeX <= 0 || Canvas->SizeY <= 0) return;
     UIScale = FMath::Min(Canvas->SizeX / 1600.0f, Canvas->SizeY / 900.0f);
     UIOrigin = FVector2D((Canvas->SizeX - 1600 * UIScale) * 0.5f, (Canvas->SizeY - 900 * UIScale) * 0.5f);
     DrawRect(FLinearColor::Black, 0, 0, Canvas->SizeX, Canvas->SizeY);
@@ -1863,4 +1873,3 @@ bool FRebirthJournalRemovalTest::RunTest(const FString& Parameters)
     return true;
 }
 #endif
-

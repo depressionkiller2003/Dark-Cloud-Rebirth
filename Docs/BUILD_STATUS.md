@@ -1,4 +1,10 @@
-# 0.6.0 build report
+# 0.6.1 build report
+
+The Windows package includes the title screen, Dark Shrine and mainland. Unreal cooked 1,231 packages with zero errors and nine existing Seda sword joint warnings. The subsequent HUD fix compiled successfully. The installed shipping executable matched the compiler output.
+
+Live checks pending. Change display mode, allow the 15-second countdown to expire and check that the previous mode returns without a crash. Repeat with Keep changes and Revert. Enter Norune Preview and return to the title with Esc.
+
+## 0.6.0 build report
 
 The first source snapshot corresponds to the local full-cast Windows preview. Earlier versions are documented milestones. These results come from local build records, not a fresh Unreal run.
 
