@@ -1,4 +1,5 @@
 #include "TitleScreen.h"
+#include "RebirthPad.h"
 #include "MenuRenderScale.h"
 
 #include "CanvasItem.h"
@@ -247,7 +248,7 @@ ARebirthTitleGameMode::ARebirthTitleGameMode()
 void ARebirthTitleController::SetupInputComponent()
 {
     Super::SetupInputComponent();
-    for (FKey Key : {EKeys::Enter, EKeys::SpaceBar, EKeys::Gamepad_Special_Right, EKeys::Gamepad_FaceButton_Bottom})
+    for (FKey Key : {EKeys::Enter, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom})
         InputComponent->BindKey(Key, IE_Pressed, this, &ARebirthTitleController::StartPressed);
     for (FKey Key : {EKeys::Up, EKeys::W, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_LeftStick_Up})
         InputComponent->BindKey(Key, IE_Pressed, this, &ARebirthTitleController::UpPressed);
@@ -271,6 +272,7 @@ void ARebirthTitleController::StartPressed()
 }
 bool ARebirthTitleController::InputKey(const FInputKeyEventArgs& Params)
 {
+    if (Params.Key.IsGamepadKey() && RebirthPad::Native()) return true;
     if (Params.Event == IE_Pressed || Params.Event == IE_Repeat)
         if (auto* HUD = Cast<ARebirthTitleHUD>(GetHUD()))
             if (HUD->HandleNameKey(Params.Key, IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift)))
@@ -1312,7 +1314,7 @@ void ARebirthTitleHUD::DrawInterface()
             else
             {
                 Text(TEXT("Keyboard"), 822, 360, 28, Ink);
-                Text(TEXT("Controller"), 1220, 360, 28, Ink);
+                Text(RebirthPad::Native() ? TEXT("PS4 / PS5") : TEXT("Controller"), 1220, 360, 28, Ink);
                 Panel(1015, 349, 1, 230, FadedInk.CopyWithNewOpacity(.40f));
                 Text(TEXT("Navigate    Arrows / WASD"), 822, 423, 22, Ink);
                 Text(TEXT("Navigate    D-pad / Left stick"), 1220, 423, 22, Ink);
@@ -1336,7 +1338,7 @@ void ARebirthTitleHUD::DrawInterface()
         }
     }
     if (!Status.IsEmpty()) Text(Status, 800, 808, 20, Gold);
-    Text(TEXT("Arrows / D-pad: navigate     Enter / A: confirm     Esc / B: back"),
+    Text(RebirthPad::Native() ? TEXT("Cross   Confirm      Circle   Back      Options   Pause      Share / Create   Georama") : TEXT("Arrows / D-pad: navigate     Enter / A: confirm     Esc / B: back"),
         800, 858, 18, Muted);
 }
 
@@ -1385,7 +1387,7 @@ void ARebirthTitleHUD::DrawBook()
     {
         const float Pulse = 0.65f + 0.35f * FMath::Sin(static_cast<float>(FPlatformTime::Seconds()) * 2.5f);
         Text(TEXT("v"), 800, 808, 23, Gold.CopyWithNewOpacity(Pulse));
-        Caption(TEXT("ENTER / A: CONTINUE     ESC / B: PREVIOUS"), 800, 864, 14, Cream.CopyWithNewOpacity(0.65f));
+        Caption(RebirthPad::Native() ? TEXT("CROSS   CONTINUE     CIRCLE   BACK     L1 / R1   TURN PAGE") : TEXT("ENTER / A: CONTINUE     ESC / B: PREVIOUS"), 800, 864, 14, Cream.CopyWithNewOpacity(0.65f));
         if (bInputReady)
             AddHitBox(UIOrigin + FVector2D(0, 590) * UIScale, FVector2D(1600, 250) * UIScale, TEXT("BookNext"), true);
     }
@@ -1484,7 +1486,7 @@ void ARebirthTitleHUD::DrawNaming()
     DrawNameControl(TEXT("Clear"), 56, true);
     DrawNameControl(TEXT("Back"), 59, true);
     if (!Status.IsEmpty()) Caption(Status, 800, 879, 17, Gold);
-    else Caption(TEXT("ARROWS / D-PAD: SELECT    ENTER / A: ENTER    ESC / B: BACK    TYPE TO EDIT"), 800, 879, 14, Cream);
+    else Caption(RebirthPad::Native() ? TEXT("CROSS   ENTER     SQUARE   ERASE     L1 / R1   CURSOR     TRIANGLE   DECIDE     CIRCLE   BACK") : TEXT("ARROWS / D-PAD: SELECT    ENTER / A: ENTER    ESC / B: BACK    TYPE TO EDIT"), 800, 879, 14, Cream);
     if (bNameProfile)
     {
         Panel(0, 0, 1600, 900, FLinearColor(0, 0, 0, 0.68f));
@@ -1492,7 +1494,7 @@ void ARebirthTitleHUD::DrawNaming()
         Text(TEXT("Boy from Norune"), 800, 379, 33, Cream);
         Text(PendingHeroName.IsEmpty() ? TEXT("Toan") : PendingHeroName, 800, 441, 36, Gold);
         Caption(TEXT("His adventure begins in Norune Village."), 800, 497, 21, Cream);
-        Caption(TEXT("ENTER / A OR ESC / B TO RETURN"), 800, 553, 15, Cream);
+        Caption(RebirthPad::Native() ? TEXT("CROSS OR CIRCLE TO RETURN") : TEXT("ENTER / A OR ESC / B TO RETURN"), 800, 553, 15, Cream);
         if (bInputReady) AddHitBox(UIOrigin + FVector2D(490, 320) * UIScale, FVector2D(620, 270) * UIScale, TEXT("ProfileClose"), true, 10);
     }
 }
@@ -1593,7 +1595,7 @@ void ARebirthTitleHUD::DrawJournals()
     }
     Button(TEXT("Back"), BackIndex, 113, 808, 186, 54);
     if (!Manage) Button(TEXT("Delete File"), DeleteIndex, 1248, 808, 240, 54);
-    Caption(Status.IsEmpty() ? FString(TEXT("Up / Down     Select      •      Enter / A     Confirm      •      Esc / B     Back")) : Status,
+    Caption(Status.IsEmpty() ? RebirthPad::Native() ? FString(TEXT("D-pad   Select      Cross   Confirm      Circle   Back")) : FString(TEXT("Up / Down     Select      â€¢      Enter / A     Confirm      â€¢      Esc / B     Back")) : Status,
         777, 836, 18, Status.IsEmpty() ? Secondary : Gold);
 
     const float Entrance = FMath::SmoothStep(0.0f, 0.22f,
@@ -1604,6 +1606,21 @@ void ARebirthTitleHUD::DrawJournals()
 void ARebirthTitleHUD::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    const auto Pad = RebirthPad::Poll();
+    if (Pad.Pressed && ShrineTransitionStartedAt < 0)
+    {
+        const unsigned K = Pad.Pressed;
+        if (K & RebirthPad::Circle) Back();
+        else if (K & RebirthPad::Cross) ContinueToMenu();
+        else if (bInputReady && Screen == ERebirthScreen::NameHero && !bNameProfile && (K & RebirthPad::Square)) DeleteNameCharacter(true);
+        else if (bInputReady && Screen == ERebirthScreen::NameHero && !bNameProfile && (K & RebirthPad::Triangle)) ApplyNameKey(58);
+        else if (bInputReady && Screen == ERebirthScreen::NameHero && !bNameProfile && (K & (RebirthPad::L1|RebirthPad::R1))) ApplyNameKey((K & RebirthPad::L1) ? 62 : 63);
+        else if (Screen == ERebirthScreen::OpeningBook && (K & (RebirthPad::L1|RebirthPad::R1))) Adjust((K & RebirthPad::L1) ? -1 : 1);
+        else if (K & RebirthPad::North) Navigate(-1);
+        else if (K & RebirthPad::South) Navigate(1);
+        else if (K & RebirthPad::West) Adjust(-1);
+        else if (K & RebirthPad::East) Adjust(1);
+    }
     // A resolution change can re-enter viewport drawing and invalidate the HUD canvas.
     if (VideoConfirmDeadline > 0.0 && FPlatformTime::Seconds() >= VideoConfirmDeadline)
         RevertGraphicsPreview();
@@ -1648,7 +1665,7 @@ void ARebirthTitleHUD::DrawHUD()
     {
         DrawIntro(1);
         if (FPlatformTime::Seconds() - IntroStartedAt >= PromptDelaySeconds)
-            Text(TEXT("Press Start to Continue"), 800, 756, 45, Cream);
+            Text(RebirthPad::Native() ? TEXT("Press Cross to Continue") : TEXT("Press Enter or A to Continue"), 800, 756, 45, Cream);
         return;
     }
     const float Elapsed = static_cast<float>(FPlatformTime::Seconds() - FadeStartedAt);

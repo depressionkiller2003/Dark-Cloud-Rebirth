@@ -2,7 +2,7 @@
 
 An unofficial fan project built with Unreal Engine 5.8 for Windows. The current playtest covers the main menu, opening storybook, character naming and the fully voiced Dark Shrine. The 4-minute 52-second cinematic returns to the title screen. Norune Village is in development.
 
-**v0.6.1 · Private source preview · Unreal Engine 5.8 · Windows x64**
+**v0.6.2 · Public source preview · Unreal Engine 5.8 · Windows x64**
 
 [Release history](CHANGELOG.md) · [Build report](Docs/BUILD_STATUS.md) · [Development](Docs/DEVELOPMENT.md) · [Credits](CREDITS.txt)
 
@@ -15,6 +15,22 @@ This repository tracks the C++ project, menu tests, Windows tooling and mainland
 | 0.5 | Menu audio and journal management |
 | 0.6 | Dark Shrine, timed dialogue, 33 voice cues, autosave and display controls |
 | 0.6.1 | Norune terrain preview and display-mode rollback fix |
+| 0.6.2 | DualShock 4 and DualSense controls on Windows |
+
+## PlayStation controllers on Windows
+
+DualShock 4 and DualSense use Windows DirectInput. Physical controller testing is pending.
+
+| Action | Control |
+| --- | --- |
+| Navigate, confirm, go back | D-pad or left stick, Cross, Circle |
+| Turn pages or move the name cursor | L1 / R1 |
+| Erase a letter or finish naming | Square / Triangle |
+| Pause or resume Dark Shrine and Norune Preview | Options |
+| Move and look around Norune | Left and right sticks |
+| Descend, rise, accelerate | L2, R2, hold R1 or L3 |
+
+Share on PS4 and Create on PS5 are reserved for Georama. They currently display a notice in Norune Preview.
 
 ## Play the local build
 

@@ -2,6 +2,12 @@
 
 These entries describe earlier Windows previews. See [the playtest guide](README.md) for current controls and save behaviour. See [credits](CREDITS.txt) for artwork and audio sources.
 
+## 0.6.2 — PlayStation controller support
+
+- Added native Windows input and menu prompts for DualShock 4 and DualSense.
+- Added controller shortcuts for the opening book, naming screen and Norune free camera.
+- Options or P pauses and resumes Dark Shrine and Norune Preview. Share / Create displays a notice until Georama is available.
+
 ## 0.6.1 — Norune terrain preview
 
 - Added a free camera for Norune with three approaches, a river crossing and animated water. New Game retains the existing story sequence.

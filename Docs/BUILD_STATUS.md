@@ -1,4 +1,10 @@
-# 0.6.1 build report
+# 0.6.2 build report
+
+The Windows shipping executable compiled and matched the installed copy. Menu and simulated controller tests passed locally, including button mappings, stick dead zones, held-button behaviour and reconnect handling.
+
+Physical testing remains pending on DualShock 4 and DualSense. Verify hot plugging, single menu selections, pause and resume with synchronised dialogue, and camera movement in Norune Preview.
+
+## 0.6.1 build report
 
 The Windows package includes the title screen, Dark Shrine and mainland. Unreal cooked 1,231 packages with zero errors and nine existing Seda sword joint warnings. The subsequent HUD fix compiled successfully. The installed shipping executable matched the compiler output.
 

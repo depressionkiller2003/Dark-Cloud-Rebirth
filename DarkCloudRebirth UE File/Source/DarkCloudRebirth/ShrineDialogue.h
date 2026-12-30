@@ -1,6 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
-#include "GameFramework/HUD.h"
+#include "PlayControls.h"
 #include "ShrineDialogue.generated.h"
 
 class ARebirthShrineCinematic;
@@ -17,7 +17,7 @@ struct FShrineLine
 };
 
 UCLASS()
-class AShrineDialogue : public AHUD
+class AShrineDialogue : public ARebirthPlayControls
 {
     GENERATED_BODY()
 public:

@@ -16,3 +16,7 @@ jobs:
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -I"DarkCloudRebirth UE File/Source/DarkCloudRebirth" Tests/Menu.cpp -o /tmp/menu-test
           /tmp/menu-test
+      - name: Test PlayStation input mappings
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -I"DarkCloudRebirth UE File/Source/DarkCloudRebirth" Tests/PlayStation.cpp -o /tmp/pad-test
+          /tmp/pad-test
