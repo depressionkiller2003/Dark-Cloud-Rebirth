@@ -1,11 +1,14 @@
 #include "TitleScreen.h"
 #include "RebirthPad.h"
 #include "MenuRenderScale.h"
+#include "RebirthCameraSettings.h"
 
 #include "CanvasItem.h"
 #include "Components/AudioComponent.h"
 #include "Components/InputComponent.h"
 #include "Engine/Canvas.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "GameFramework/GameUserSettings.h"
@@ -33,13 +36,12 @@ IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, DarkCloudRebirth, "DarkClo
 namespace
 {
     constexpr int32 OptionsTabs = 4;
-    constexpr ERebirthAutoSave SaveModes[] = {ERebirthAutoSave::On, ERebirthAutoSave::Off, ERebirthAutoSave::Classic};
-    const TCHAR* SaveLabels[] = {TEXT("On"), TEXT("Off"), TEXT("Classic Manual Save Only")};
-    const TCHAR* SaveHints[] = {
-        TEXT("Save every minute in Dark Shrine and again at the end."),
-        TEXT("Keep your existing saves without automatic updates."),
-        TEXT("Choose whether to save at the end of the shrine.")
-    };
+    constexpr int32 CameraTab = 3;
+    constexpr int32 CameraReset = OptionsTabs + 4;
+    constexpr int32 CameraBack = CameraReset + 1;
+    constexpr float SliderLeft = 959.f, SliderRight = 1290.f;
+    constexpr int32 GraphicsApply = OptionsTabs + 6;
+    constexpr int32 GraphicsBack = GraphicsApply + 1;
     const FIntPoint DisplaySizes[] = {{1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
     constexpr EWindowMode::Type WindowModes[] = {EWindowMode::Windowed, EWindowMode::WindowedFullscreen, EWindowMode::Fullscreen};
     constexpr int32 GraphicsQualityLevels[] = {0, 1, 2, 3, 4};
@@ -189,9 +191,9 @@ namespace
         return Index == RebirthJournal::AutoSlot ? FString(TEXT("Auto-Save")) : FString::Printf(TEXT("Journal %02d"), Index);
     }
 
-    bool WriteCheckpoint(const FString& Destination, const URebirthProfile* Journey, ERebirthAutoSave Mode, int32 Seconds, bool Complete)
+    bool WriteCheckpoint(const FString& Destination, const URebirthProfile* Journey, int32 Seconds, bool Complete)
     {
-        if (Mode != ERebirthAutoSave::On || !Journey || Journey->OpeningStage != TEXT("OpeningReady") ||
+        if (!Journey || Journey->OpeningStage != TEXT("OpeningReady") ||
             !RebirthJournal::IsManual(Journey->SourceJournal) || Seconds <= 0 ||
             (!Complete && (Seconds % RebirthJournal::Interval || Seconds <= Journey->ShrineSeconds))) return false;
         auto* Snapshot = DuplicateObject<URebirthProfile>(Journey, GetTransientPackage());
@@ -214,9 +216,9 @@ int32 RebirthJournal::CheckpointAt(float Seconds)
     return FMath::Max(0, FMath::FloorToInt(Seconds / Interval)) * Interval;
 }
 
-bool RebirthJournal::SaveCheckpoint(const URebirthProfile* Journey, ERebirthAutoSave Mode, int32 Seconds, bool Complete)
+bool RebirthJournal::SaveCheckpoint(const URebirthProfile* Journey, int32 Seconds, bool Complete)
 {
-    return WriteCheckpoint(SlotName(AutoSlot), Journey, Mode, Seconds, Complete);
+    return WriteCheckpoint(SlotName(AutoSlot), Journey, Seconds, Complete);
 }
 
 using RebirthJournal::SlotName;
@@ -224,10 +226,8 @@ using RebirthJournal::SlotCount;
 using RebirthJournal::BackIndex;
 using RebirthJournal::DeleteIndex;
 
-RebirthJournal::EResult RebirthJournal::Finish(const FString& Slot, int64 Created, ERebirthAutoSave Mode)
+RebirthJournal::EResult RebirthJournal::Finish(const FString& Slot, int64 Created)
 {
-    if (Mode == ERebirthAutoSave::Off) return EResult::Skipped;
-    if (Mode == ERebirthAutoSave::Classic) return EResult::Ask;
     // Re-read on every attempt, including a manual confirmation after map travel.
     auto* Profile = Cast<URebirthProfile>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
     if (!Profile || Profile->OpeningStage != TEXT("OpeningReady") || Profile->CreatedAt.GetTicks() != Created)
@@ -235,6 +235,30 @@ RebirthJournal::EResult RebirthJournal::Finish(const FString& Slot, int64 Create
     Profile->SavedAt = FDateTime::UtcNow();
     Profile->OpeningStage = TEXT("DarkShrineComplete");
     return UGameplayStatics::SaveGameToSlot(Profile, Slot, 0) ? EResult::Saved : EResult::Failed;
+}
+
+URebirthPreferences* URebirthPreferences::LoadFor(UObject* Owner)
+{
+    URebirthPreferences* P = nullptr;
+    if (UGameplayStatics::DoesSaveGameExist(TEXT("Rebirth_Preferences"), 0))
+        P = Cast<URebirthPreferences>(UGameplayStatics::LoadGameFromSlot(TEXT("Rebirth_Preferences"), 0));
+    if (!P) P = NewObject<URebirthPreferences>(Owner);
+    P->MusicVolume = FMath::Clamp(P->MusicVolume, 0.f, 1.f);
+    P->EffectsVolume = FMath::Clamp(P->EffectsVolume, 0.f, 1.f);
+    P->ExploreDistance = RebirthCamera::Distance(P->ExploreDistance);
+    P->LockDistance = RebirthCamera::Distance(P->LockDistance);
+    P->ExploreFOV = RebirthCamera::FOV(P->ExploreFOV);
+    P->LockFOV = RebirthCamera::FOV(P->LockFOV);
+    return P;
+}
+
+void URebirthPreferences::ResetCamera()
+{
+    const auto* Defaults = GetDefault<URebirthPreferences>();
+    ExploreDistance = Defaults->ExploreDistance;
+    ExploreFOV = Defaults->ExploreFOV;
+    LockDistance = Defaults->LockDistance;
+    LockFOV = Defaults->LockFOV;
 }
 
 ARebirthTitleGameMode::ARebirthTitleGameMode()
@@ -318,6 +342,19 @@ void ARebirthTitleHUD::SetMenuFrameLimit(bool bInMenu)
 void ARebirthTitleHUD::BeginPlay()
 {
     Super::BeginPlay();
+    // The title level paints a full-screen HUD, including the letterbox bars.
+    // Skip only its hidden 3D scene. Never leave this set on a travelling viewport.
+    if (auto* Viewport = GetWorld()->GetGameViewport())
+    {
+        if (!Viewport->bDisableWorldRendering)
+        {
+            TitleViewport = Viewport;
+            Viewport->bDisableWorldRendering = true;
+        }
+    }
+    for (int32 I = 0; I < SlotCount; ++I) JournalJumps.Emplace(*FString::Printf(TEXT("JournalJump_%d"), I));
+    for (int32 I = 0; I < 66; ++I) Choices.Emplace(*FString::Printf(TEXT("Choice_%d"), I));
+    for (int32 I = 0; I < MaxHeroNameLength; ++I) NameSlots.Emplace(*FString::Printf(TEXT("NameSlot_%d"), I));
     SetMenuFrameLimit(true);
     ShrineTitleCard = LoadObject<UTexture2D>(nullptr, TEXT("/Game/TitleScreen/Art/DarkShrineTitleCard.DarkShrineTitleCard"));
     IntroArt = LoadObject<UTexture2D>(nullptr, TEXT("/Game/TitleScreen/Art/Intro_Logo_NoMarks.Intro_Logo_NoMarks"));
@@ -334,13 +371,7 @@ void ARebirthTitleHUD::BeginPlay()
     PromptFont = LoadObject<UFont>(nullptr, TEXT("/Game/TitleScreen/Fonts/Georgia_Font.Georgia_Font"));
     if (!PromptFont) PromptFont = GEngine->GetLargeFont();
 
-    if (UGameplayStatics::DoesSaveGameExist(TEXT("Rebirth_Preferences"), 0))
-        Preferences = Cast<URebirthPreferences>(UGameplayStatics::LoadGameFromSlot(TEXT("Rebirth_Preferences"), 0));
-    if (!Preferences) Preferences = NewObject<URebirthPreferences>(this);
-    Preferences->MusicVolume = FMath::Clamp(Preferences->MusicVolume, 0.0f, 1.0f);
-    Preferences->EffectsVolume = FMath::Clamp(Preferences->EffectsVolume, 0.0f, 1.0f);
-    if (static_cast<uint8>(Preferences->AutoSave) >= UE_ARRAY_COUNT(SaveModes))
-        Preferences->AutoSave = ERebirthAutoSave::On;
+    Preferences = URebirthPreferences::LoadFor(this);
     RefreshSlots();
     const TCHAR* SaveSlot = GetWorld()->URL.GetOption(TEXT("SaveShrine="), nullptr);
     const TCHAR* Created = GetWorld()->URL.GetOption(TEXT("JournalCreated="), nullptr);
@@ -380,6 +411,8 @@ void ARebirthTitleHUD::BeginPlay()
 
 void ARebirthTitleHUD::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (auto* Viewport = TitleViewport.Get()) Viewport->bDisableWorldRendering = false;
+    TitleViewport.Reset();
     SetActorTickEnabled(false);
     // Loading a journal can travel straight from the menu to the shrine.
     SetMenuFrameLimit(false);
@@ -397,11 +430,22 @@ void ARebirthTitleHUD::RefreshSlots()
 {
     Profiles.SetNum(SlotCount);
     OccupiedSlots.SetNum(SlotCount);
+    SlotDates.SetNum(SlotCount);
+    SlotProgress.SetNum(SlotCount);
     for (int32 Index = 0; Index < SlotCount; ++Index)
     {
         OccupiedSlots[Index] = UGameplayStatics::DoesSaveGameExist(SlotName(Index), 0);
         Profiles[Index] = OccupiedSlots[Index]
             ? Cast<URebirthProfile>(UGameplayStatics::LoadGameFromSlot(SlotName(Index), 0)) : nullptr;
+        SlotDates[Index].Reset();
+        SlotProgress[Index].Reset();
+        if (const auto* P = Profiles[Index].Get())
+        {
+            const FDateTime Stamp = P->SavedAt.GetTicks() ? P->SavedAt : P->CreatedAt;
+            SlotDates[Index] = Stamp.ToString(TEXT("%d %b %Y   %H:%M UTC"));
+            SlotProgress[Index] = P->OpeningStage == TEXT("DarkShrineComplete") ? FString(TEXT("Complete")) :
+                FString::Printf(TEXT("%d:%02d"), P->ShrineSeconds / 60, P->ShrineSeconds % 60);
+        }
     }
 }
 
@@ -410,13 +454,15 @@ void ARebirthTitleHUD::PlayCue(const TCHAR* Name)
     const TCHAR* Original = FCString::Strcmp(Name, TEXT("MenuMove")) == 0 ? TEXT("MenuMoveOriginal") :
         FCString::Strcmp(Name, TEXT("MenuConfirm")) == 0 ? TEXT("MenuConfirmOriginal") :
         FCString::Strcmp(Name, TEXT("MenuBack")) == 0 ? TEXT("MenuBackOriginal") : Name;
-    if (auto* Sound = LoadTitleSound(Original))
+    auto& Clip = MenuSounds.FindOrAdd(FName(Original));
+    if (!Clip) Clip = LoadTitleSound(Original);
+    if (auto* Sound = Clip.Get())
         UGameplayStatics::PlaySound2D(this, Sound, Preferences->EffectsVolume);
 }
 
 int32 ARebirthTitleHUD::SelectionCount() const
 {
-    if (Screen == ERebirthScreen::Options) return OptionsTabs + (OptionsTab == 0 ? 8 : OptionsTab == 2 ? 1 : 4);
+    if (Screen == ERebirthScreen::Options) return OptionsTabs + (OptionsTab == 0 ? 8 : OptionsTab == 2 ? 1 : OptionsTab == CameraTab ? 6 : 4);
     if (Screen == ERebirthScreen::ConfirmDelete || Screen == ERebirthScreen::ConfirmProgress) return 2;
     if (Screen == ERebirthScreen::NewGameSlots || Screen == ERebirthScreen::LoadGameSlots) return SlotCount + 2;
     if (Screen == ERebirthScreen::ManageSlots) return SlotCount + 1;
@@ -430,8 +476,8 @@ int32 ARebirthTitleHUD::SelectionCount() const
 bool ARebirthTitleHUD::SelectionEnabled(int32 Index) const
 {
     if (Index < 0 || Index >= SelectionCount()) return false;
-    if (Screen == ERebirthScreen::Options && VideoConfirmDeadline > 0.0) return Index == 10 || Index == 11;
-    if (Screen == ERebirthScreen::Options && OptionsTab == 0 && Index == 4)
+    if (Screen == ERebirthScreen::Options && VideoConfirmDeadline > 0.0) return Index == GraphicsApply || Index == GraphicsBack;
+    if (Screen == ERebirthScreen::Options && OptionsTab == 0 && Index == OptionsTabs)
         if (const auto* Settings = GEngine->GetGameUserSettings())
             return Settings->GetFullscreenMode() != EWindowMode::WindowedFullscreen;
     if (Screen == ERebirthScreen::ManageSlots && Index < SlotCount) return OccupiedSlots[Index];
@@ -468,10 +514,24 @@ void ARebirthTitleHUD::Navigate(int32 Direction)
         PlayCue(TEXT("MenuMove"));
         return;
     }
+    if (BrowsingJournals())
+    {
+        // Allow inspection of occupied and empty books. ActivateSelection still checks write permissions.
+        const int32 Count = SelectionCount();
+        Selected = (Selected + Direction + Count) % Count;
+        PlayCue(TEXT("MenuMove"));
+        return;
+    }
     const bool InOptions = Screen == ERebirthScreen::Options;
     const bool InList = InOptions && Selected >= OptionsTabs;
     const int32 First = InList ? OptionsTabs : 0;
-    const int32 Count = InOptions && !InList ? OptionsTabs : SelectionCount() - First;
+    const bool GraphicsRows = InList && OptionsTab == 0;
+    if (GraphicsRows && VideoConfirmDeadline > 0.0) return;
+    // The two graphics buttons occupy one row in the vertical list.
+    if (GraphicsRows && Selected == GraphicsBack) Selected = GraphicsApply;
+    const bool CameraRows = InList && OptionsTab == CameraTab;
+    if (CameraRows && Selected == CameraBack) Selected = CameraReset;
+    const int32 Count = InOptions && !InList ? OptionsTabs : SelectionCount() - First - ((GraphicsRows || CameraRows) ? 1 : 0);
     for (int32 Attempts = 0; Attempts < Count; ++Attempts)
     {
         Selected = First + (Selected - First + Direction + Count) % Count;
@@ -492,24 +552,48 @@ void ARebirthTitleHUD::Adjust(int32 Direction)
         return;
     }
     if (Screen != ERebirthScreen::Options) { Navigate(Direction); return; }
+    if (OptionsTab == 0 && (Selected == GraphicsApply || Selected == GraphicsBack))
+    {
+        const int32 Target = Direction < 0 ? GraphicsApply : GraphicsBack;
+        if (Selected != Target && SelectionEnabled(Target))
+        {
+            Selected = Target;
+            PlayCue(TEXT("MenuMove"));
+        }
+        return;
+    }
     if (VideoConfirmDeadline > 0.0 || !SelectionEnabled(Selected)) return;
+    if (OptionsTab == CameraTab && Selected >= OptionsTabs)
+    {
+        if (Selected >= CameraReset)
+            Selected = Direction < 0 ? CameraReset : CameraBack;
+        else
+        {
+            const int32 Row = Selected - OptionsTabs;
+            int32& Value = Row == 0 ? Preferences->ExploreDistance : Row == 1 ? Preferences->ExploreFOV :
+                Row == 2 ? Preferences->LockDistance : Preferences->LockFOV;
+            Value = RebirthCamera::Adjust(Row, Value, Direction);
+        }
+        PlayCue(TEXT("MenuMove"));
+        return;
+    }
     if (Selected < OptionsTabs)
     {
         OptionsTab = (Selected + Direction + OptionsTabs) % OptionsTabs;
         Selected = OptionsTab;
     }
-    else if (OptionsTab == 0 && Selected <= 9)
+    else if (OptionsTab == 0 && Selected < GraphicsApply)
     {
         auto* Settings = GEngine->GetGameUserSettings();
         if (!Settings) return;
-        switch (Selected)
+        switch (Selected - OptionsTabs)
         {
-        case 4: Settings->SetScreenResolution(CycleOption(DisplaySizes, Settings->GetScreenResolution(), Direction)); break;
-        case 5: Settings->SetFullscreenMode(CycleOption(WindowModes, Settings->GetFullscreenMode(), Direction)); break;
-        case 6: Settings->SetVSyncEnabled(!Settings->IsVSyncEnabled()); break;
-        case 7: Settings->SetFrameRateLimit(CycleOption(FrameCaps, FMath::RoundToInt(Settings->GetFrameRateLimit()), Direction)); break;
-        case 8: Settings->SetOverallScalabilityLevel(CycleOption(GraphicsQualityLevels, Settings->GetOverallScalabilityLevel(), Direction)); break;
-        case 9:
+        case 0: Settings->SetScreenResolution(CycleOption(DisplaySizes, Settings->GetScreenResolution(), Direction)); break;
+        case 1: Settings->SetFullscreenMode(CycleOption(WindowModes, Settings->GetFullscreenMode(), Direction)); break;
+        case 2: Settings->SetVSyncEnabled(!Settings->IsVSyncEnabled()); break;
+        case 3: Settings->SetFrameRateLimit(CycleOption(FrameCaps, FMath::RoundToInt(Settings->GetFrameRateLimit()), Direction)); break;
+        case 4: Settings->SetOverallScalabilityLevel(CycleOption(GraphicsQualityLevels, Settings->GetOverallScalabilityLevel(), Direction)); break;
+        case 5:
         {
             float Normalized, Current, Minimum, Maximum;
             Settings->GetResolutionScaleInformationEx(Normalized, Current, Minimum, Maximum);
@@ -524,17 +608,12 @@ void ARebirthTitleHUD::Adjust(int32 Direction)
         }
         }
     }
-    else if (OptionsTab == 1 && Selected <= 5)
+    else if (OptionsTab == 1 && Selected <= OptionsTabs + 1)
     {
-        float& Volume = Selected == 4 ? Preferences->MusicVolume : Preferences->EffectsVolume;
+        float& Volume = Selected == OptionsTabs ? Preferences->MusicVolume : Preferences->EffectsVolume;
         Volume = FMath::Clamp(Volume + Direction * 0.1f, 0.0f, 1.0f);
         if (ThemeAudio) ThemeAudio->SetVolumeMultiplier(Preferences->MusicVolume);
         if (BookAudio) BookAudio->SetVolumeMultiplier(Preferences->MusicVolume);
-    }
-    else if (OptionsTab == 3 && Selected < OptionsTabs + 3)
-    {
-        Preferences->AutoSave = CycleOption(SaveModes, Preferences->AutoSave, Direction);
-        Selected = OptionsTabs + static_cast<int32>(Preferences->AutoSave);
     }
     else return;
     PlayCue(TEXT("MenuMove"));
@@ -569,6 +648,7 @@ void ARebirthTitleHUD::OpenScreen(ERebirthScreen Next)
         if (IsStory) ThemeAudio->FadeOut(0.4f, 0.0f);
         else ThemeAudio->FadeIn(0.4f, Preferences->MusicVolume);
     }
+    DraggedSlider = INDEX_NONE;
     Screen = Next;
     if (Next == ERebirthScreen::Options) OptionsTab = 0;
     if (StopBookMusic && BookAudio) BookAudio->FadeOut(0.4f, 0.0f);
@@ -600,6 +680,8 @@ void ARebirthTitleHUD::OpenScreen(ERebirthScreen Next)
     {
         RefreshSlots();
         while (Selected < SlotCount && !SelectionEnabled(Selected)) ++Selected;
+        JournalIndex = Selected < SlotCount ? Selected : 0;
+        JournalPosition = float(JournalIndex);
         if (Selected == BackIndex && Next == ERebirthScreen::NewGameSlots)
             Status = TEXT("All ten journals are full. Delete a file to start a new journey.");
     }
@@ -693,7 +775,7 @@ void ARebirthTitleHUD::ActivateSelection()
     if (Screen == ERebirthScreen::ConfirmProgress)
     {
         if (Selected == 1) { Back(); return; }
-        if (RebirthJournal::Finish(SlotName(ActiveSlot), PendingCompletion, ERebirthAutoSave::On) != RebirthJournal::EResult::Saved)
+        if (RebirthJournal::Finish(SlotName(ActiveSlot), PendingCompletion) != RebirthJournal::EResult::Saved)
         {
             Status = TEXT("Could not save. Check the journal and try again.");
             return;
@@ -768,7 +850,7 @@ void ARebirthTitleHUD::ActivateSelection()
             }
         }
         else if (Selected == SelectionCount() - 1) Back();
-        else if (OptionsTab == 0 && Selected == 10)
+        else if (OptionsTab == 0 && Selected == GraphicsApply)
         {
             if (auto* Settings = GEngine->GetGameUserSettings())
             {
@@ -791,13 +873,14 @@ void ARebirthTitleHUD::ActivateSelection()
                 }
             }
         }
-        else if (OptionsTab == 1 && Selected == 6)
+        else if (OptionsTab == CameraTab && Selected == CameraReset)
+            Preferences->ResetCamera();
+        else if (OptionsTab == 1 && Selected == OptionsTabs + 2)
         {
             Preferences->MusicVolume = Preferences->EffectsVolume = 0.7f;
             if (ThemeAudio) ThemeAudio->SetVolumeMultiplier(0.7f);
             if (BookAudio) BookAudio->SetVolumeMultiplier(0.7f);
         }
-        else if (OptionsTab == 3) Preferences->AutoSave = SaveModes[Selected - OptionsTabs];
         else Adjust(1);
         return;
     }
@@ -997,12 +1080,31 @@ void ARebirthTitleHUD::NotifyHitBoxClick(FName BoxName)
     Super::NotifyHitBoxClick(BoxName);
     if (!bInputReady) return;
     const FString Name = BoxName.ToString();
+    if (Screen == ERebirthScreen::Options && OptionsTab == CameraTab &&
+        (Name == TEXT("ExploreSlider") || Name == TEXT("LockSlider")))
+    {
+        DraggedSlider = Name == TEXT("ExploreSlider") ? 1 : 3;
+        Selected = OptionsTabs + DraggedSlider;
+        ReadCameraSlider();
+        return;
+    }
     if (Name == TEXT("ProfileClose")) { bNameProfile = false; return; }
     if (Name.StartsWith(TEXT("NameSlot_")) && Screen == ERebirthScreen::NameHero)
     {
         NameCursor = FMath::Clamp(FCString::Atoi(*Name.Mid(9)), 0, PendingHeroName.Len());
         bReplaceNameOnInput = false;
         return;
+    }
+    if (BrowsingJournals())
+    {
+        const int32 Jump = JournalJumps.IndexOfByKey(BoxName);
+        const int32 Book = Choices.IndexOfByKey(BoxName);
+        if (Jump != INDEX_NONE || (Book >= 0 && Book < SlotCount && Book != Selected))
+        {
+            Selected = Jump != INDEX_NONE ? Jump : Book;
+            PlayCue(TEXT("MenuMove"));
+            return;
+        }
     }
     if (Name == TEXT("BookNext")) { ChangeBookPage(1); return; }
     if (Name.StartsWith(TEXT("Choice_")))
@@ -1018,7 +1120,8 @@ void ARebirthTitleHUD::NotifyHitBoxBeginCursorOver(FName BoxName)
 {
     Super::NotifyHitBoxBeginCursorOver(BoxName);
     const FString Name = BoxName.ToString();
-    if (!bInputReady || !Name.StartsWith(TEXT("Choice_"))) return;
+    // Scrolling moves the books under a stationary mouse. Only a click should move focus.
+    if (BrowsingJournals() || !bInputReady || DraggedSlider != INDEX_NONE || !Name.StartsWith(TEXT("Choice_"))) return;
     const int32 Hovered = FCString::Atoi(*Name.Mid(7));
     if (Hovered != Selected && SelectionEnabled(Hovered))
     {
@@ -1059,7 +1162,96 @@ void ARebirthTitleHUD::Button(const FString& Label, int32 Index, float X, float 
     Text(Label, X + Width * 0.5f, Y + Height * 0.5f, 25, Enabled ? (Focused ? Gold : Cream) : Muted);
     if (Enabled && bInputReady)
         AddHitBox(UIOrigin + FVector2D(X, Y) * UIScale, FVector2D(Width, Height) * UIScale,
-            FName(*FString::Printf(TEXT("Choice_%d"), Index)), true);
+            Choices[Index], true);
+}
+
+bool ARebirthTitleHUD::HasOpaqueBackground() const
+{
+    switch (Screen)
+    {
+    case ERebirthScreen::Options:
+    case ERebirthScreen::NewGameSlots:
+    case ERebirthScreen::LoadGameSlots:
+    case ERebirthScreen::ManageSlots:
+        return true;
+    case ERebirthScreen::OpeningBook:
+    case ERebirthScreen::NameHero:
+    case ERebirthScreen::ConfirmName:
+        return BookArt && !BookArt->HasAlphaChannel();
+    default:
+        return false;
+    }
+}
+
+void ARebirthTitleHUD::ReadCameraSlider()
+{
+    float X, Y;
+    if (!PlayerOwner || !PlayerOwner->GetMousePosition(X, Y) || UIScale <= 0.f) return;
+    const float Fraction = ((X - UIOrigin.X) / UIScale - SliderLeft) / (SliderRight - SliderLeft);
+    int32& Value = DraggedSlider == 1 ? Preferences->ExploreFOV : Preferences->LockFOV;
+    Value = RebirthCamera::FromFraction(Fraction);
+}
+
+void ARebirthTitleHUD::DrawCameraSettings()
+{
+    const FLinearColor Ink(.125f,.064f,.036f), Bronze(.31f,.15f,.075f);
+    const TCHAR* Distances[] = {TEXT("Close"), TEXT("Standard"), TEXT("Far")};
+    if (DraggedSlider != INDEX_NONE)
+    {
+        if (PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton)) ReadCameraSlider();
+        else DraggedSlider = INDEX_NONE;
+    }
+    for (int32 Group = 0; Group < 2; ++Group)
+    {
+        const float Top = 323.f + Group * 160.f;
+        Text(Group ? TEXT("Enemy lock-on") : TEXT("Exploration"), 623, Top+20, 24, Ink, false);
+        Caption(Group ? TEXT("Right shoulder") : TEXT("Centred third person"), 1240, Top+20, 18, Ink);
+        for (int32 Line = 0; Line < 2; ++Line)
+        {
+            const int32 Index = OptionsTabs + 2*Group + Line;
+            const bool Focus = Selected == Index;
+            const float Y = Top + 42.f + Line * 53.f;
+            const auto Color = Focus ? Cream : Ink;
+            const auto Detail = Focus ? Gold : Bronze;
+            Panel(614,Y,803,47,Focus ? Bronze : FLinearColor(.20f,.10f,.045f,.09f));
+            if (Focus) Border(614,Y,803,47,Gold);
+            Text(Line ? TEXT("Field of view") : TEXT("Camera distance"), 633, Y+23, 22, Color, false);
+            Text(TEXT("<"), 921, Y+23, 21, Detail);
+            Text(TEXT(">"), 1387, Y+23, 21, Detail);
+            if (Line)
+            {
+                const int32 Value = Group ? Preferences->LockFOV : Preferences->ExploreFOV;
+                const float X = SliderLeft + (SliderRight-SliderLeft)*RebirthCamera::Fraction(Value);
+                Panel(SliderLeft,Y+22,SliderRight-SliderLeft,4,Ink.CopyWithNewOpacity(.37f));
+                if (X > SliderLeft) Panel(SliderLeft,Y+22,X-SliderLeft,4,Detail);
+                for (int32 Mark=0; Mark<=4; ++Mark)
+                    Panel(SliderLeft+(SliderRight-SliderLeft)*Mark*.25f-1,Y+19,2,10,Detail);
+                Panel(X-5,Y+11,10,26,Detail);
+                Border(X-5,Y+11,10,26,Ink);
+                Text(FString::Printf(TEXT("%d\u00B0"),Value), 1340, Y+23, 21, Color);
+            }
+            else
+            {
+                const int32 Distance = Group ? Preferences->LockDistance : Preferences->ExploreDistance;
+                Text(Distances[Distance], 1153, Y+23, 22, Color);
+            }
+            if (!bInputReady) continue;
+            auto Hit = [&](float Left, float Width, FName Name, int32 Priority)
+            {
+                AddHitBox(UIOrigin+FVector2D(Left,Y)*UIScale, FVector2D(Width,47)*UIScale, Name,true,Priority);
+            };
+            if (Line) Hit(SliderLeft-10,SliderRight-SliderLeft+20,Group ? TEXT("LockSlider") : TEXT("ExploreSlider"),3);
+            if (Focus)
+            {
+                Hit(892,56,TEXT("Decrease"),2);
+                Hit(1359,56,TEXT("Increase"),2);
+            }
+            Hit(614,803,Choices[Index],0);
+        }
+    }
+    Button(TEXT("Restore camera defaults"), CameraReset, 615, 660, 385, 46);
+    Button(TEXT("Save & back"), CameraBack, 1030, 660, 385, 46);
+    Caption(TEXT("60\u00B0 narrows the view. 100\u00B0 shows more of your surroundings."),1015,730,18,Ink);
 }
 
 void ARebirthTitleHUD::DrawInterface()
@@ -1105,12 +1297,12 @@ void ARebirthTitleHUD::DrawInterface()
             Text(Labels[Index], 800, Y, 32, Enabled ? Cream : Muted);
             if (Enabled && bInputReady)
                 AddHitBox(UIOrigin + FVector2D(520, Y - 26) * UIScale, FVector2D(560, 52) * UIScale,
-                    FName(*FString::Printf(TEXT("Choice_%d"), Index)), true);
+                    Choices[Index], true);
         }
     }
     else
     {
-        Panel(0, 0, 1600, 900, FLinearColor(0.008f, 0.006f, 0.025f, 0.94f));
+        if (!HasOpaqueBackground()) Panel(0, 0, 1600, 900, FLinearColor(0.008f, 0.006f, 0.025f, 0.94f));
         if (Screen == ERebirthScreen::NewGameSlots || Screen == ERebirthScreen::LoadGameSlots || Screen == ERebirthScreen::ManageSlots)
         {
             DrawJournals();
@@ -1139,7 +1331,7 @@ void ARebirthTitleHUD::DrawInterface()
                 if (Selected == Index) Border(533, Y + 6, 534, 52, Gold);
                 Text(Label, 800, Y + 32, 25, Selected == Index ? Gold : Cream);
                 if (bInputReady) AddHitBox(UIOrigin + FVector2D(526, Y) * UIScale, FVector2D(548, 64) * UIScale,
-                    FName(*FString::Printf(TEXT("Choice_%d"), Index)), true);
+                    Choices[Index], true);
             };
             Choice(TEXT("Yes - confirm name & save"), 0, 450);
             Choice(TEXT("No - edit name"), 1, 533);
@@ -1180,13 +1372,14 @@ void ARebirthTitleHUD::DrawInterface()
             Text(TEXT("Options"), 140, 164, 55, Cream, false);
             Panel(140, 215, 1320, 1, Brass.CopyWithNewOpacity(.32f));
 
-            const TCHAR* Tabs[] = {TEXT("Graphics"), TEXT("Audio"), TEXT("Controls"), TEXT("Saving")};
-            const TCHAR* Descriptions[] = {TEXT("Display and performance"), TEXT("Music and effects"), TEXT("Keyboard and controller"), TEXT("Journal preferences")};
+            const TCHAR* Tabs[] = {TEXT("Graphics"), TEXT("Audio"), TEXT("Controls"), TEXT("Camera")};
+            const TCHAR* Descriptions[] = {TEXT("Display and performance"), TEXT("Music and effects"), TEXT("Keyboard and controller"), TEXT("Distance and field of view")};
+            static_assert(UE_ARRAY_COUNT(Tabs) == OptionsTabs && UE_ARRAY_COUNT(Descriptions) == OptionsTabs);
             auto Bind = [&](int32 Index, float X, float Y, float W, float H)
             {
                 if (bInputReady && SelectionEnabled(Index))
                     AddHitBox(UIOrigin + FVector2D(X,Y)*UIScale, FVector2D(W,H)*UIScale,
-                        FName(*FString::Printf(TEXT("Choice_%d"), Index)), true);
+                        Choices[Index], true);
             };
             auto Stroke = [&](float X1, float Y1, float X2, float Y2, FLinearColor Color, float Width = 2.f)
             {
@@ -1224,13 +1417,15 @@ void ARebirthTitleHUD::DrawInterface()
                     Panel(CX-20,CY+8,8,5,Gold);
                     Panel(CX+7,CY+1,8,5,Gold);
                 }
-                else if (Tab == 3)
+                else if (Tab == CameraTab)
                 {
-                    Border(CX-14, CY-17, 28, 34, Gold);
-                    Stroke(CX-8, CY-17, CX-8, CY+17, Gold);
-                    Stroke(CX-3, CY-8, CX+9, CY-8, Gold);
-                    Stroke(CX-3, CY-2, CX+6, CY-2, Gold);
-                    Panel(CX+4, CY+9, 5, 11, Gold);
+                    Border(CX-18, CY-11, 36, 24, Gold);
+                    Panel(CX-8, CY-16, 16, 5, Gold);
+                    for (int32 N = 0; N < 16; ++N)
+                    {
+                        const float A = N * PI / 8.f, B = (N+1) * PI / 8.f;
+                        Stroke(CX+8*FMath::Cos(A), CY+1+8*FMath::Sin(A), CX+8*FMath::Cos(B), CY+1+8*FMath::Sin(B), Gold);
+                    }
                 }
                 else
                 {
@@ -1285,49 +1480,29 @@ void ARebirthTitleHUD::DrawInterface()
                     const int32 Quality = Settings->GetOverallScalabilityLevel();
                     float Normalized, Current, Minimum, Maximum;
                     Settings->GetResolutionScaleInformationEx(Normalized, Current, Minimum, Maximum);
-                    Row(Settings->GetFullscreenMode() == EWindowMode::WindowedFullscreen ? FString(TEXT("Resolution    Desktop")) : FString::Printf(TEXT("Resolution    %d x %d"), Size.X, Size.Y), 4);
-                    Row(FString::Printf(TEXT("Window mode    %s"), Settings->GetFullscreenMode() == EWindowMode::Fullscreen ? TEXT("Fullscreen") : Settings->GetFullscreenMode() == EWindowMode::WindowedFullscreen ? TEXT("Borderless") : TEXT("Windowed")), 5);
-                    Row(FString::Printf(TEXT("VSync    %s"), Settings->IsVSyncEnabled() ? TEXT("On") : TEXT("Off")), 6);
+                    Row(Settings->GetFullscreenMode() == EWindowMode::WindowedFullscreen ? FString(TEXT("Resolution    Desktop")) : FString::Printf(TEXT("Resolution    %d x %d"), Size.X, Size.Y), OptionsTabs);
+                    Row(FString::Printf(TEXT("Window mode    %s"), Settings->GetFullscreenMode() == EWindowMode::Fullscreen ? TEXT("Fullscreen") : Settings->GetFullscreenMode() == EWindowMode::WindowedFullscreen ? TEXT("Borderless") : TEXT("Windowed")), OptionsTabs + 1);
+                    Row(FString::Printf(TEXT("VSync    %s"), Settings->IsVSyncEnabled() ? TEXT("On") : TEXT("Off")), OptionsTabs + 2);
                     Row(FString::Printf(TEXT("Frame cap    %s%s"), Cap > 0 ? *FString::FromInt(Cap) : TEXT("Unlimited"),
-                        Cap == 0 || Cap > FRebirthMenuFrameLimit::Ceiling ? TEXT("   (menus: 60 FPS)") : TEXT("")), 7);
-                    Row(FString::Printf(TEXT("Quality    %s"), Quality >= 0 && Quality < UE_ARRAY_COUNT(GraphicsPresets) ? GraphicsPresets[Quality] : TEXT("Custom")), 8);
+                        Cap == 0 || Cap > FRebirthMenuFrameLimit::Ceiling ? TEXT("   (menus: 60 FPS)") : TEXT("")), OptionsTabs + 3);
+                    Row(FString::Printf(TEXT("Quality    %s"), Quality >= 0 && Quality < UE_ARRAY_COUNT(GraphicsPresets) ? GraphicsPresets[Quality] : TEXT("Custom")), OptionsTabs + 4);
                     Row(RebirthRenderScale::IsAuto(Current) ? FString(TEXT("Render scale    Auto")) :
-                        FString::Printf(TEXT("Render scale    %d%%"), FMath::Max(1, FMath::RoundToInt(Current))), 9);
+                        FString::Printf(TEXT("Render scale    %d%%"), FMath::Max(1, FMath::RoundToInt(Current))), OptionsTabs + 5);
                 }
                 const bool Confirming = VideoConfirmDeadline > 0.0;
-                Button(Confirming ? TEXT("Keep changes") : TEXT("Apply graphics"), 10, 615, 660, 385, 46);
-                Button(Confirming ? TEXT("Revert") : TEXT("Back"), 11, 1030, 660, 385, 46);
+                Button(Confirming ? TEXT("Keep changes") : TEXT("Apply graphics"), GraphicsApply, 615, 660, 385, 46);
+                Button(Confirming ? TEXT("Revert") : TEXT("Back"), GraphicsBack, 1030, 660, 385, 46);
                 Caption(Confirming ? FString::Printf(TEXT("Reverting in %d seconds"), FMath::CeilToInt(VideoConfirmDeadline - FPlatformTime::Seconds())) :
                     FString(TEXT("Auto lets Unreal choose the render scale. Go past 100% to return to Auto.")), 1015, 730, 18, Ink);
             }
             else if (OptionsTab == 1)
             {
-                Row(FString::Printf(TEXT("Music    %d%%"), FMath::RoundToInt(Preferences->MusicVolume * 100)), 4);
-                Row(FString::Printf(TEXT("Sound effects    %d%%"), FMath::RoundToInt(Preferences->EffectsVolume * 100)), 5);
-                Button(TEXT("Restore audio defaults"), 6, 615, 660, 385, 46);
-                Button(TEXT("Save & back"), 7, 1030, 660, 385, 46);
+                Row(FString::Printf(TEXT("Music    %d%%"), FMath::RoundToInt(Preferences->MusicVolume * 100)), OptionsTabs);
+                Row(FString::Printf(TEXT("Sound effects    %d%%"), FMath::RoundToInt(Preferences->EffectsVolume * 100)), OptionsTabs + 1);
+                Button(TEXT("Restore audio defaults"), OptionsTabs + 2, 615, 660, 385, 46);
+                Button(TEXT("Save & back"), OptionsTabs + 3, 1030, 660, 385, 46);
             }
-            else if (OptionsTab == 3)
-            {
-                Text(TEXT("Auto-Save Frequency"), 634, 354, 27, Ink, false);
-                for (int32 I = 0; I < 3; ++I)
-                {
-                    const int32 Index = OptionsTabs + I;
-                    const bool Focus = Selected == Index;
-                    const bool Chosen = Preferences->AutoSave == SaveModes[I];
-                    const float Y = 384 + 85 * I;
-                    Panel(614, Y, 803, 78, Focus ? FLinearColor(.31f,.15f,.075f) : FLinearColor(.20f,.10f,.045f,.09f));
-                    if (Focus) Border(614, Y, 803, 78, Gold);
-                    const auto Color = Focus ? Cream : Ink;
-                    Border(636, Y+29, 20, 20, Color);
-                    if (Chosen) Panel(641, Y+34, 10, 10, Focus ? Gold : Ink);
-                    Text(SaveLabels[I], 679, Y+23, 22, Color, false);
-                    Caption(SaveHints[I], 679, Y+54, 17, Color, false);
-                    Bind(Index, 614, Y, 803, 78);
-                }
-                Button(TEXT("Save & back"), 7, 1030, 660, 385, 46);
-                Caption(TEXT("Confirming a new name always creates a journal."), 1015, 730, 18, Ink);
-            }
+            else if (OptionsTab == CameraTab) DrawCameraSettings();
             else
             {
                 Text(TEXT("Keyboard"), 822, 360, 28, Ink);
@@ -1339,7 +1514,7 @@ void ARebirthTitleHUD::DrawInterface()
                 Text(RebirthPad::Native() ? TEXT("Cross = Select") : TEXT("A = Select"), 1220, 482, 22, Ink);
                 Text(TEXT("Esc / Backspace = Back"), 822, 541, 22, Ink);
                 Text(RebirthPad::Native() ? TEXT("Circle = Back") : TEXT("B = Back"), 1220, 541, 22, Ink);
-                Button(TEXT("Back"), 4, 1030, 660, 385, 46);
+                Button(TEXT("Back"), OptionsTabs, 1030, 660, 385, 46);
             }
         }
         else
@@ -1355,7 +1530,10 @@ void ARebirthTitleHUD::DrawInterface()
         }
     }
     if (!Status.IsEmpty()) Text(Status, 800, 808, 20, Gold);
-    if (Screen == ERebirthScreen::Options && Selected >= OptionsTabs && RebirthPad::Native() && VideoConfirmDeadline <= 0.0 && OptionsTab != 2)
+    if (Screen == ERebirthScreen::Options && ((OptionsTab == 0 && (Selected == GraphicsApply || Selected == GraphicsBack)) ||
+        (OptionsTab == CameraTab && Selected >= CameraReset)))
+        Text(RebirthPad::Native() ? TEXT("Left / Right = Choose button     |     Cross = Select     |     Circle = Back") : TEXT("Left / Right = Choose button     |     Enter / A = Select     |     Esc / B = Back"), 800, 858, 18, Muted);
+    else if (Screen == ERebirthScreen::Options && Selected >= OptionsTabs && RebirthPad::Native() && VideoConfirmDeadline <= 0.0 && OptionsTab != 2)
         Text(TEXT("Up / Down = Navigate     |     Left / Right = Adjust     |     Cross = Select     |     Circle = Back"), 800, 858, 18, Muted);
     else if (Screen == ERebirthScreen::Menu)
         Text(RebirthPad::Native() ? TEXT("Cross = Select") : TEXT("Enter / A = Select"), 800, 858, 21, Cream);
@@ -1399,8 +1577,13 @@ void ARebirthTitleHUD::DrawBook()
     // A soft lower vignette supports live, high-resolution text without a boxed menu.
     for (int32 Strip = 0; Strip < 30; ++Strip)
         Panel(0, 570 + Strip * 11, 1600, 11, FLinearColor(0, 0, 0, Strip / 29.0f * 0.42f));
-    TArray<FString> Lines;
-    FString(BookPassages[BookPage]).ParseIntoArrayLines(Lines);
+    if (CachedPage != BookPage)
+    {
+        PageLines.Reset();
+        FString(BookPassages[BookPage]).ParseIntoArrayLines(PageLines);
+        CachedPage = BookPage;
+    }
+    const auto& Lines = PageLines;
     const float FirstY = 691 - (Lines.Num() - 1) * 23;
     for (int32 Line = 0; Line < Lines.Num(); ++Line)
         Text(Lines[Line], 800, FirstY + Line * 46, 33, Cream.CopyWithNewOpacity(Alpha));
@@ -1461,7 +1644,7 @@ void ARebirthTitleHUD::DrawNameControl(const FString& Label, int32 Index, bool R
     }
     if (Screen == ERebirthScreen::NameHero && bInputReady && !bNameProfile)
         AddHitBox(UIOrigin + FVector2D(Box.X, Box.Y) * UIScale, FVector2D(Box.W, Box.H) * UIScale,
-            FName(*FString::Printf(TEXT("Choice_%d"), Index)), true);
+            Choices[Index], true);
 }
 
 void ARebirthTitleHUD::DrawNaming()
@@ -1478,7 +1661,7 @@ void ARebirthTitleHUD::DrawNaming()
         const float X = 563 + Index * 54;
         if (Screen == ERebirthScreen::NameHero && bInputReady && !bNameProfile)
             AddHitBox(UIOrigin + FVector2D(X - 4, 231) * UIScale, FVector2D(48, 67) * UIScale,
-                FName(*FString::Printf(TEXT("NameSlot_%d"), Index)), true);
+                NameSlots[Index], true);
         Panel(X, 293, 38, 2, Index < PendingHeroName.Len() ? Cream : Cream.CopyWithNewOpacity(0.38f));
         if (Index < PendingHeroName.Len()) Text(FString::Chr(PendingHeroName[Index]), X + 19, 263, 35, Cream);
         if (Index == FMath::Min(NameCursor, MaxHeroNameLength - 1) && !bNameProfile)
@@ -1486,9 +1669,6 @@ void ARebirthTitleHUD::DrawNaming()
             Border(X - 4, 232, 46, 69, Gold.CopyWithNewOpacity(0.8f));
             Text(TEXT("v"), X + 19, 221, 18, Gold);
         }
-        if (Screen == ERebirthScreen::NameHero && bInputReady && !bNameProfile)
-            AddHitBox(UIOrigin + FVector2D(X - 4, 231) * UIScale, FVector2D(46, 70) * UIScale,
-                FName(*FString::Printf(TEXT("NameSlot_%d"), Index)), true);
     }
     DrawNamingStone(265, 332, 1070, 125);
     DrawNamingStone(265, 457, 1070, 319, FLinearColor(0.87f, 0.92f, 0.89f, 1));
@@ -1532,92 +1712,138 @@ void ARebirthTitleHUD::Caption(const FString& Value, float X, float Y, float Siz
     Canvas->DrawItem(Item);
 }
 
+bool ARebirthTitleHUD::BrowsingJournals() const
+{
+    return Screen == ERebirthScreen::NewGameSlots || Screen == ERebirthScreen::LoadGameSlots ||
+        Screen == ERebirthScreen::ManageSlots;
+}
+
 void ARebirthTitleHUD::DrawJournals()
 {
     const bool NewGame = Screen == ERebirthScreen::NewGameSlots;
     const bool Manage = Screen == ERebirthScreen::ManageSlots;
-    const FLinearColor SoftGold(0.76f, 0.61f, 0.37f);
-    const FLinearColor Paper(0.94f, 0.88f, 0.73f);
-    const FLinearColor Secondary(0.65f, 0.63f, 0.7f);
+    const FLinearColor SoftGold(.76f,.61f,.37f), Paper(.94f,.88f,.73f), Secondary(.65f,.63f,.70f);
+    const FLinearColor Ice(.47f,.84f,.88f);
+    for (int32 Strip=0; Strip<90; ++Strip)
+    {
+        const float T = FMath::Sin(PI * (Strip+.5f)/90.f);
+        Panel(0,Strip*10,1600,10,FLinearColor(.010f+.024f*T,.008f+.013f*T,.026f+.041f*T));
+    }
 
-    // A quiet gradient keeps the journal materials and save details in focus.
-    for (int32 Strip = 0; Strip < 90; ++Strip)
-    {
-        const float T = Strip / 89.0f;
-        Panel(0, Strip * 10, 1600, 10, FLinearColor(0.014f + T * 0.014f, 0.012f, 0.033f + T * 0.025f));
-    }
-    Text(Manage ? TEXT("Delete a file") : NewGame ? TEXT("New adventure") : TEXT("Load game"), 113, 70, 40, Paper, false);
-    Caption(Manage ? TEXT("Select a save to review before deleting.") : NewGame ?
-        TEXT("Choose an empty journal to begin.") : TEXT("Choose a save to continue."), 116, 120, 20, Secondary, false);
-    const TCHAR* Frequency = Preferences->AutoSave == ERebirthAutoSave::On ? TEXT("Auto-Save   /   Every minute") :
-        Preferences->AutoSave == ERebirthAutoSave::Classic ? TEXT("Classic manual saving") : TEXT("Auto-Save   /   Off");
-    Caption(Frequency, 1280, 92, 20, SoftGold);
-    Panel(112, 153, 1376, 1, SoftGold.CopyWithNewOpacity(.52f));
+    // Only books are save targets. Neighbouring covers scroll into the centre.
+    if (Selected < SlotCount) JournalIndex = Selected;
+    if (FMath::Abs(JournalPosition-JournalIndex)>1.95f) JournalPosition = float(JournalIndex);
+    JournalPosition = FMath::FInterpConstantTo(JournalPosition,float(JournalIndex),GetWorld()->GetDeltaSeconds(),8.f);
+    const bool Settled = FMath::IsNearlyEqual(JournalPosition,float(JournalIndex));
+    const bool InBooks = Selected < SlotCount;
+    Panel(105,325,43,2,SoftGold);
+    Caption(TEXT("JOURNALS"),166,325,17,SoftGold,false);
+    Text(Manage ? TEXT("Delete a file") : NewGame ? TEXT("New adventure") : TEXT("Load game"),
+        103,382,38,Paper,false);
+    Caption(Manage ? TEXT("Choose a journal to review.") : NewGame ? TEXT("Choose an empty journal.") :
+        TEXT("Choose a journal to continue."),107,438,21,Secondary,false);
+    Caption(TEXT("Auto-Save   /   Every minute"),107,485,18,SoftGold,false);
 
-    // One cover previews the focused row. All eleven entries stay visible at once.
-    constexpr float Center = 309;
-    if (JournalArt)
+    // The centre book has the same 500-unit cover as the original three-book layout.
+    constexpr float CX = 800.f, CY = 414.f;
+    const float Aspect = JournalArt ? float(JournalArt->GetSizeX()) / FMath::Max(1,JournalArt->GetSizeY()) : .67f;
+    for (int32 Index=0; Index<SlotCount; ++Index)
     {
-        const float Scale = FMath::Min(398.f / JournalArt->GetSizeX(), 510.f / JournalArt->GetSizeY());
-        const float W = JournalArt->GetSizeX() * Scale, H = JournalArt->GetSizeY() * Scale;
-        DrawTexture(JournalArt, UIOrigin.X + (Center - W * .5f) * UIScale, UIOrigin.Y + (463 - H * .5f) * UIScale,
-            W * UIScale, H * UIScale, 0, 0, 1, 1, FLinearColor::White, BLEND_Translucent);
-    }
-    const bool HasRow = Profiles.IsValidIndex(Selected);
-    const auto* Preview = HasRow ? Profiles[Selected].Get() : nullptr;
-    Caption(HasRow ? JournalLabel(Selected).ToUpper() : FString(TEXT("JOURNALS")), Center, 379, 18, SoftGold);
-    if (Preview)
-    {
-        Caption(Preview->CharacterName, Center, 448, 23, Paper);
-        Text(Preview->Chapter, Center, 495, 23, Cream);
-        const FDateTime Saved = Preview->SavedAt.GetTicks() ? Preview->SavedAt : Preview->CreatedAt;
-        Caption(Saved.ToString(TEXT("%d %b %Y   %H:%M UTC")), Center, 540, 16, Secondary);
-    }
-    else
-    {
-        Text(HasRow ? TEXT("An unwritten story") : TEXT("Your adventures"), Center, 470, 22, Paper);
-    }
-    Panel(217, 585, 184, 1, SoftGold.CopyWithNewOpacity(.6f));
-    Caption(HasRow ? (Manage ? TEXT("Review file") : NewGame ? TEXT("Begin journey") : TEXT("Open journal")) :
-        Selected == BackIndex ? TEXT("Return") : TEXT("Manage files"), Center, 622, 18, Cream);
-
-    constexpr float Left = 540, Width = 948, Height = 50;
-    for (int32 Index = 0; Index < SlotCount; ++Index)
-    {
+        const float D = Index-JournalPosition;
+        const float AbsD = FMath::Abs(D);
+        if (AbsD >= 2.f) continue;
         const bool Automatic = Index == RebirthJournal::AutoSlot;
         const bool Enabled = SelectionEnabled(Index);
-        const bool Focus = Selected == Index && Enabled;
-        const float Y = 175 + Index * 54 + (Automatic ? 0 : 9);
+        const bool Focus = Selected == Index;
         const auto* Profile = Profiles[Index].Get();
-        const FLinearColor Accent = Automatic ? FLinearColor(.47f, .84f, .88f) : SoftGold;
-        Panel(Left, Y, Width, Height, Focus ? FLinearColor(.175f,.079f,.042f) :
-            Automatic ? FLinearColor(.027f,.068f,.094f) : FLinearColor(.042f,.030f,.074f));
-        Panel(Left, Y, Focus ? 6 : 3, Height, Focus ? Gold : Accent.CopyWithNewOpacity(Automatic ? .9f : .38f));
-        if (Focus) Border(Left, Y, Width, Height, Gold);
-        Text(JournalLabel(Index), Left + 28, Y + 25, 21, Focus ? Gold : Accent, false);
-        Panel(Left + 211, Y + 10, 1, 30, Accent.CopyWithNewOpacity(.34f));
-        if (Profile)
+        const FLinearColor Accent = Automatic ? Ice : SoftGold;
+        const float Fade = 1.f - FMath::Max(0.f,AbsD-1.f);
+        const float Prominence = FMath::Max(0.f,1.f-AbsD);
+        const float Height = 134.f + 366.f*Prominence;
+        const float Width = Height*Aspect;
+        const float Mid = CY + FMath::Clamp(D,-1.f,1.f)*333.f + (D-FMath::Clamp(D,-1.f,1.f))*153.f;
+        const float X = CX-Width*.5f, Y = Mid-Height*.5f;
+        const float Light = (.62f + .38f*Prominence) * (Enabled ? 1.f : .72f);
+        if (Focus && Prominence>.65f)
         {
-            Caption(Profile->CharacterName, Left + 243, Y + 25, 22, Paper, false);
-            Caption(Profile->Chapter, Left + 512, Y + 25, 20, Secondary, false);
-            const FString Progress = Profile->OpeningStage == TEXT("DarkShrineComplete") ? FString(TEXT("Complete")) :
-                FString::Printf(TEXT("%d:%02d"), Profile->ShrineSeconds / 60, Profile->ShrineSeconds % 60);
-            Caption(Progress, Left + 843, Y + 25, 20, Focus ? Gold : Accent);
+            for (int32 Layer=4; Layer>0; --Layer)
+            {
+                const float M = Layer*3.f;
+                Panel(X-M,Y-M,Width+2*M,Height+2*M,FLinearColor(.34f,.15f,.46f,.035f*Prominence));
+            }
         }
+        Panel(X+5,Y+6,Width-4,Height-1,FLinearColor(0,0,0,.38f*Fade));
+        if (JournalArt)
+            DrawTexture(JournalArt,UIOrigin.X+X*UIScale,UIOrigin.Y+Y*UIScale,
+                Width*UIScale,Height*UIScale,0,0,1,1,FLinearColor(Light,Light,Light,Fade),BLEND_Translucent);
         else
         {
-            Caption(OccupiedSlots[Index] ? TEXT("Unavailable") : Automatic ? TEXT("No auto-save yet") : TEXT("Empty"),
-                Left + 243, Y + 25, 20, Focus ? Paper : Muted, false);
-            if (Focus && NewGame) Caption(TEXT("Start here"), Left + 843, Y + 25, 18, Gold);
+            Panel(X,Y,Width,Height,FLinearColor(.04f,.025f,.08f,Fade));
+            Border(X,Y,Width,Height,Accent);
         }
-        if (Enabled && bInputReady)
-            AddHitBox(UIOrigin + FVector2D(Left, Y) * UIScale, FVector2D(Width, Height) * UIScale,
-                FName(*FString::Printf(TEXT("Choice_%d"), Index)), true);
+        if (Prominence > .54f)
+        {
+            const float S = Height/500.f;
+            Caption(JournalLabel(Index).ToUpper(),CX,Y+168*S,18*S,Accent);
+            if (Profile)
+            {
+                Text(Profile->CharacterName,CX,Y+223*S,Profile->CharacterName.Len()>9 ? 20*S : 25*S,Paper);
+                Text(Profile->Chapter,CX,Y+268*S,22*S,Cream);
+                Caption(SlotProgress[Index],CX,Y+308*S,19*S,Accent);
+                Caption(SlotDates[Index],CX,Y+342*S,16*S,Secondary);
+            }
+            else if (OccupiedSlots[Index])
+            {
+                Text(TEXT("Reserved journal"),CX,Y+256*S,22*S,Paper);
+                Caption(TEXT("This save is unavailable."),CX,Y+303*S,17*S,Secondary);
+            }
+            else
+            {
+                Text(Automatic ? TEXT("No auto-save yet") : TEXT("An unwritten story"),CX,Y+255*S,21*S,Paper);
+                Caption(Automatic ? TEXT("Saved during your journey") : TEXT("An empty journal awaits you."),CX,Y+302*S,17*S,Secondary);
+            }
+            const TCHAR* Action = Enabled ? (Manage ? TEXT("Review removal") : NewGame ? TEXT("Begin journey") : TEXT("Continue journey")) :
+                Automatic ? TEXT("Auto-Save") : OccupiedSlots[Index] ? TEXT("Already in use") : TEXT("Empty journal");
+            Panel(CX-96*S,Y+380*S,192*S,1,Accent.CopyWithNewOpacity(.58f));
+            Text(Action,CX,Y+415*S,21*S,Enabled && Focus ? Gold : Paper);
+        }
+        else if (AbsD <= 1.f)
+        {
+            Caption(Automatic ? FString(TEXT("AUTO")) : FString::Printf(TEXT("%02d"),Index),CX,Mid+8,17,Accent);
+        }
+        if (Settled && bInputReady)
+            AddHitBox(UIOrigin+FVector2D(X,Y)*UIScale,FVector2D(Width,Height)*UIScale,Choices[Index],true);
+    }
+    // A compact page index lets the mouse jump to any book without creating a second list.
+    constexpr float Rail = 1272;
+    Caption(JournalLabel(JournalIndex).ToUpper(),Rail,233,18,JournalIndex == 0 ? Ice : SoftGold);
+    for (int32 Index=0; Index<SlotCount; ++Index)
+    {
+        const float Y = 274+Index*28;
+        const bool Current = Index == JournalIndex;
+        const auto Color = Index == 0 ? Ice : Current ? Gold : SoftGold;
+        const float Size = Current ? 13.f : 7.f;
+        if (Current || OccupiedSlots[Index]) Panel(Rail-Size/2,Y-Size/2,Size,Size,Color);
+        else Border(Rail-Size/2,Y-Size/2,Size,Size,Color.CopyWithNewOpacity(.65f));
+        if (bInputReady) AddHitBox(UIOrigin+FVector2D(Rail-24,Y-14)*UIScale,FVector2D(48,28)*UIScale,
+            JournalJumps[Index],true);
+    }
+    Caption(TEXT("Up / Down"),Rail,602,17,Secondary);
+    if (InBooks)
+    {
+        for (float Side : {-1.f,1.f})
+        {
+            const float Tip = CX+Side*188;
+            for (float End : {-1.f,1.f})
+                DrawLine(UIOrigin.X+Tip*UIScale,UIOrigin.Y+CY*UIScale,
+                    UIOrigin.X+(Tip+Side*12)*UIScale,UIOrigin.Y+(CY+End*10)*UIScale,Gold,2*UIScale);
+        }
     }
     Button(TEXT("Back"), BackIndex, 113, 808, 186, 54);
     if (!Manage) Button(TEXT("Delete File"), DeleteIndex, 1248, 808, 240, 54);
-    Caption(Status.IsEmpty() ? RebirthPad::Native() ? FString(TEXT("D-pad = Navigate     |     Cross = Select     |     Circle = Back")) : FString(TEXT("Up / Down = Navigate     |     Enter / A = Select     |     Esc / B = Back")) : Status,
-        777, 836, 18, Status.IsEmpty() ? Secondary : Gold);
+    Caption(Status.IsEmpty() ? RebirthPad::Native() ? FString(TEXT("D-pad = Navigate     |     Cross = Select     |     Circle = Back")) :
+        FString(TEXT("Up / Down = Navigate     |     Enter / A = Select     |     Esc / B = Back")) : Status,
+        800,856,18,Status.IsEmpty() ? Secondary : Gold);
 
     const float Entrance = FMath::SmoothStep(0.0f, 0.22f,
         static_cast<float>(FPlatformTime::Seconds() - JournalScreenStartedAt));
@@ -1627,6 +1853,11 @@ void ARebirthTitleHUD::DrawJournals()
 void ARebirthTitleHUD::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (bInputReady && PlayerOwner && BrowsingJournals())
+    {
+        if (PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollUp)) Navigate(-1);
+        else if (PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollDown)) Navigate(1);
+    }
     const auto Pad = RebirthPad::Poll();
     if (Pad.Pressed && ShrineTransitionStartedAt < 0)
     {
@@ -1659,7 +1890,7 @@ void ARebirthTitleHUD::DrawHUD()
         const float Time = static_cast<float>(FPlatformTime::Seconds() - ShrineTransitionStartedAt);
         if (Time < 0.8f)
         {
-            DrawMenu(1);
+            if (!HasOpaqueBackground()) DrawMenu(1);
             DrawInterface();
             DrawRect(FLinearColor(0, 0, 0, FMath::SmoothStep(0.f, 0.8f, Time)), 0, 0, Canvas->SizeX, Canvas->SizeY);
         }
@@ -1675,9 +1906,7 @@ void ARebirthTitleHUD::DrawHUD()
         {
             ShrineTransitionStartedAt = -1;
             const int64 CreatedAt = Profiles[ActiveSlot]->CreatedAt.GetTicks();
-            const TCHAR* SaveMode = Preferences->AutoSave == ERebirthAutoSave::Classic ? TEXT("Classic") :
-                Preferences->AutoSave == ERebirthAutoSave::Off ? TEXT("Off") : TEXT("On");
-            const FString Options = FString::Printf(TEXT("FromNaming=1?JournalSlot=%d?JournalCreated=%lld?SaveMode=%s"), ActiveSlot, CreatedAt, SaveMode);
+            const FString Options = FString::Printf(TEXT("FromNaming=1?JournalSlot=%d?JournalCreated=%lld"), ActiveSlot, CreatedAt);
             UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Opening/L_DarkShrineCinematic")), true, Options);
         }
         return;
@@ -1698,9 +1927,9 @@ void ARebirthTitleHUD::DrawHUD()
     constexpr float MenuStartsAt = FadeOutSeconds + BlackHoldSeconds;
     if (Elapsed <= MenuStartsAt) return;
     const float Fade = FMath::SmoothStep(MenuStartsAt, MenuStartsAt + FadeInSeconds, Elapsed);
-    DrawMenu(1);
+    if (!HasOpaqueBackground()) DrawMenu(1);
     DrawInterface();
-    DrawRect(FLinearColor(0, 0, 0, 1 - Fade), 0, 0, Canvas->SizeX, Canvas->SizeY);
+    if (Fade < 1.f) DrawRect(FLinearColor(0, 0, 0, 1 - Fade), 0, 0, Canvas->SizeX, Canvas->SizeY);
     bInputReady = Fade >= 1;
     if (!bMenuVisible)
     {
@@ -1720,12 +1949,21 @@ void ARebirthTitleHUD::DrawHUD()
 void ARebirthTitleHUD::DrawIntro(float Opacity)
 {
     if (!IntroMaterial) return;
-    const float Width = IntroArt ? IntroArt->GetSizeX() : ArtWidth;
-    const float Height = IntroArt ? IntroArt->GetSizeY() : ArtHeight;
-    const float Scale = FMath::Min(Canvas->SizeX * 0.76f / Width, Canvas->SizeY * 0.62f / Height);
-    IntroMaterial->SetVectorParameterValue(TEXT("LogoSize"), FLinearColor(Width * Scale / Canvas->SizeX, Height * Scale / Canvas->SizeY, 0, 0));
-    IntroMaterial->SetScalarParameterValue(TEXT("Fade"), Opacity);
-    IntroMaterial->SetScalarParameterValue(TEXT("Reveal"), 1.0f);
+    const FIntPoint Size(Canvas->SizeX, Canvas->SizeY);
+    if (LogoViewport != Size)
+    {
+        LogoViewport = Size;
+        const float Width = IntroArt ? IntroArt->GetSizeX() : ArtWidth;
+        const float Height = IntroArt ? IntroArt->GetSizeY() : ArtHeight;
+        const float Scale = FMath::Min(Canvas->SizeX * 0.76f / Width, Canvas->SizeY * 0.62f / Height);
+        IntroMaterial->SetVectorParameterValue(TEXT("LogoSize"), FLinearColor(Width * Scale / Canvas->SizeX, Height * Scale / Canvas->SizeY, 0, 0));
+        IntroMaterial->SetScalarParameterValue(TEXT("Reveal"), 1.0f);
+    }
+    if (LogoOpacity != Opacity)
+    {
+        LogoOpacity = Opacity;
+        IntroMaterial->SetScalarParameterValue(TEXT("Fade"), Opacity);
+    }
     DrawMaterialSimple(IntroMaterial, 0, 0, Canvas->SizeX, Canvas->SizeY);
 }
 
@@ -1810,17 +2048,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRebirthAutoSaveTest, "Rebirth.Saves.AutoSave",
 bool FRebirthAutoSaveTest::RunTest(const FString& Parameters)
 {
     using namespace RebirthJournal;
-    auto* Pref = NewObject<URebirthPreferences>();
-    TestTrue(TEXT("Default is On"), Pref->AutoSave == ERebirthAutoSave::On);
-    for (const auto Mode : SaveModes)
-    {
-        Pref->AutoSave = Mode;
-        TArray<uint8> Buffer;
-        TestTrue(TEXT("Preferences serialize"), UGameplayStatics::SaveGameToMemory(Pref, Buffer));
-        const auto* Reloaded = Cast<URebirthPreferences>(UGameplayStatics::LoadGameFromMemory(Buffer));
-        TestTrue(TEXT("Preference survives reload"), Reloaded && Reloaded->AutoSave == Mode);
-        TestTrue(TEXT("Left and right reverse"), CycleOption(SaveModes, CycleOption(SaveModes, Mode, 1), -1) == Mode);
-    }
     const FString Slot = TEXT("Rebirth_AutoTest_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
     auto* Journal = NewObject<URebirthProfile>();
     Journal->CharacterName = TEXT("Test Hero");
@@ -1829,15 +2056,13 @@ bool FRebirthAutoSaveTest::RunTest(const FString& Parameters)
     if (!TestTrue(TEXT("Create test journal"), UGameplayStatics::SaveGameToSlot(Journal, Slot, 0))) return false;
     TArray<uint8> Before, After;
     TestTrue(TEXT("Read starting journal"), UGameplayStatics::LoadDataFromSlot(Before, Slot, 0));
-    TestTrue(TEXT("Off skips"), Finish(Slot, Ticks, ERebirthAutoSave::Off) == EResult::Skipped);
-    TestTrue(TEXT("Classic defers"), Finish(Slot, Ticks, ERebirthAutoSave::Classic) == EResult::Ask);
-    TestTrue(TEXT("Reject changed journal"), Finish(Slot, Ticks+1, ERebirthAutoSave::On) == EResult::Failed);
+    TestTrue(TEXT("Reject changed journal"), Finish(Slot, Ticks+1) == EResult::Failed);
     TestTrue(TEXT("Unchanged before confirmation"), UGameplayStatics::LoadDataFromSlot(After, Slot, 0) && Before == After);
-    TestTrue(TEXT("Completion saved"), Finish(Slot, Ticks, ERebirthAutoSave::On) == EResult::Saved);
+    TestTrue(TEXT("Completion saved"), Finish(Slot, Ticks) == EResult::Saved);
     const auto* Done = Cast<URebirthProfile>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
     TestTrue(TEXT("Stage persisted and name intact"), Done && Done->OpeningStage == TEXT("DarkShrineComplete") &&
         Done->CharacterName == Journal->CharacterName && Done->CreatedAt == Journal->CreatedAt);
-    TestTrue(TEXT("Protect completed journal"), Finish(Slot, Ticks, ERebirthAutoSave::On) == EResult::Failed);
+    TestTrue(TEXT("Protect completed journal"), Finish(Slot, Ticks) == EResult::Failed);
     TestTrue(TEXT("Remove test fixture"), UGameplayStatics::DeleteGameInSlot(Slot, 0));
     return true;
 }
@@ -1858,9 +2083,7 @@ bool FRebirthMinuteTest::RunTest(const FString& Parameters)
     Hero->CharacterName = TEXT("Liam");
     Hero->SourceJournal = 10;
     Hero->CreatedAt = FDateTime::UtcNow();
-    TestFalse(TEXT("Off skips"), WriteCheckpoint(Fixture, Hero, ERebirthAutoSave::Off, 60, false));
-    TestFalse(TEXT("Classic skips"), WriteCheckpoint(Fixture, Hero, ERebirthAutoSave::Classic, 60, false));
-    TestFalse(TEXT("Too soon"), WriteCheckpoint(Fixture, Hero, ERebirthAutoSave::On, 59, false));
+    TestFalse(TEXT("Too soon"), WriteCheckpoint(Fixture, Hero, 59, false));
     TestFalse(TEXT("No save yet"), UGameplayStatics::DoesSaveGameExist(Fixture, 0));
     auto* Current = Hero;
     for (int32 Sec = 60; Sec <= 240; Sec += 60)
@@ -1868,15 +2091,15 @@ bool FRebirthMinuteTest::RunTest(const FString& Parameters)
         TestEqual(TEXT("No early trigger"), CheckpointAt(Sec - .01f), Sec - 60);
         TestEqual(TEXT("On the minute"), CheckpointAt(Sec), Sec);
         TestEqual(TEXT("Crossing between frames"), CheckpointAt(Sec + .03f), Sec);
-        TestTrue(TEXT("Write minute"), WriteCheckpoint(Fixture, Current, ERebirthAutoSave::On, Sec, false));
+        TestTrue(TEXT("Write minute"), WriteCheckpoint(Fixture, Current, Sec, false));
         Current = Cast<URebirthProfile>(UGameplayStatics::LoadGameFromSlot(Fixture, 0));
         if (!Current) { AddError(TEXT("Reload failed")); break; }
         TestEqual(TEXT("Resume seconds"), Current->ShrineSeconds, Sec);
         TestTrue(TEXT("Same journey"), Current->SourceJournal == 10 && Current->CharacterName == Hero->CharacterName &&
             Current->CreatedAt == Hero->CreatedAt && Current->OpeningStage == TEXT("OpeningReady"));
-        TestFalse(TEXT("No repeated save on resume"), WriteCheckpoint(Fixture, Current, ERebirthAutoSave::On, Sec, false));
+        TestFalse(TEXT("No repeated save on resume"), WriteCheckpoint(Fixture, Current, Sec, false));
     }
-    TestTrue(TEXT("Completion"), WriteCheckpoint(Fixture, Current, ERebirthAutoSave::On, 292, true));
+    TestTrue(TEXT("Completion"), WriteCheckpoint(Fixture, Current, 292, true));
     const auto* Done = Cast<URebirthProfile>(UGameplayStatics::LoadGameFromSlot(Fixture, 0));
     TestTrue(TEXT("Completed auto-save"), Done && Done->OpeningStage == TEXT("DarkShrineComplete") && Done->ShrineSeconds == 292);
     TestTrue(TEXT("Manual unchanged"), Hero->ShrineSeconds == 0 && Hero->OpeningStage == TEXT("OpeningReady"));

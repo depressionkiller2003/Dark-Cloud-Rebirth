@@ -2,6 +2,14 @@
 
 These entries describe earlier Windows previews. See [the playtest guide](README.md) for current controls and save behaviour. See [credits](CREDITS.txt) for artwork and audio sources.
 
+## 0.6.4 — Camera settings and journal covers
+
+- Added separate distance presets and 60°–100° field-of-view sliders for centred exploration and over-the-shoulder lock-on. L1 or C previews the transition in Norune. Combat is still in development.
+- Restored selectable book covers in a vertical stack. The centre book shows the journal details. Auto-Save stays above the ten manual journals.
+- Enabled autosave for all profiles, including older profiles set to Off or Classic. Dark Shrine saves each minute and at completion.
+- Fixed horizontal navigation between the graphics action buttons and the display confirmation choices.
+- Skipped hidden 3D rendering behind opening screens and reduced repeated work for journal text, camera keys, lights and dialogue.
+
 ## 0.6.3 — Controller menu fixes
 
 - Show “Cross = Select” on the main menu and separate button labels from actions elsewhere.

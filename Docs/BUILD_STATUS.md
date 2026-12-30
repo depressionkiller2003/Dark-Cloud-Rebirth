@@ -1,4 +1,15 @@
-# 0.6.3 build report
+# 0.6.4 build report
+
+The Windows Shipping build compiled in Unreal Engine 5.8. The installed executable matched the build output. The public tag contains source and documentation only.
+
+- Verified the vertical journal layout in an isolated Windows session. The original save files were unchanged.
+- Local logic checks covered all eleven slots, minute checkpoints, the four Options tabs, graphics button navigation and independent camera settings across all 41 FOV values.
+- Compared camera key selection across 17,520 samples of the 292-second cinematic and 506 seek or loop cases. The optimised lookup matched the previous selection throughout.
+- During the optimisation pass, brief 4K tests on one PC measured average total GPU usage falling from 99% to about 26% on the title and save-management screens. This measurement predates the vertical book layout and covers menus only.
+
+Still to test on hardware: both camera views with a playable character, enemy target acquisition, and a full end-to-end playthrough with an older save. The current Norune preview uses a flying camera.
+
+## 0.6.3 build report
 
 The installed Windows shipping executable matched the build output. Local menu and simulated controller checks passed. A separate test of the menu logic covered category entry, VSync, borderless resolution, confirmation choices, audio values, Controls and Saving.
 

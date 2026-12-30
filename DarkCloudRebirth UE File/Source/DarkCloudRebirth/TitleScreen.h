@@ -30,12 +30,6 @@ public:
     UPROPERTY(SaveGame) FName OpeningStage = TEXT("OpeningReady");
 };
 
-UENUM()
-enum class ERebirthAutoSave : uint8
-{
-    On, Off, Classic
-};
-
 namespace RebirthJournal
 {
     constexpr int32 AutoSlot = 0;
@@ -47,9 +41,9 @@ namespace RebirthJournal
     constexpr bool IsManual(int32 Index) { return Index > AutoSlot && Index < SlotCount; }
     FString SlotName(int32 Index);
     int32 CheckpointAt(float Seconds);
-    bool SaveCheckpoint(const URebirthProfile* Journey, ERebirthAutoSave Mode, int32 Seconds, bool Complete);
-    enum class EResult : uint8 { Saved, Skipped, Ask, Failed };
-    EResult Finish(const FString& Slot, int64 Created, ERebirthAutoSave Mode);
+    bool SaveCheckpoint(const URebirthProfile* Journey, int32 Seconds, bool Complete);
+    enum class EResult : uint8 { Saved, Failed };
+    EResult Finish(const FString& Slot, int64 Created);
 }
 
 UCLASS()
@@ -59,7 +53,12 @@ class URebirthPreferences : public USaveGame
 public:
     UPROPERTY(SaveGame) float MusicVolume = 0.7f;
     UPROPERTY(SaveGame) float EffectsVolume = 0.7f;
-    UPROPERTY(SaveGame) ERebirthAutoSave AutoSave = ERebirthAutoSave::On;
+    UPROPERTY(SaveGame) int32 ExploreDistance = 1;
+    UPROPERTY(SaveGame) int32 ExploreFOV = 80;
+    UPROPERTY(SaveGame) int32 LockDistance = 0;
+    UPROPERTY(SaveGame) int32 LockFOV = 70;
+    static URebirthPreferences* LoadFor(UObject* Owner);
+    void ResetCamera();
 };
 
 enum class ERebirthScreen : uint8
@@ -93,6 +92,13 @@ private:
     void DrawMenu(float Opacity);
     void DrawInterface();
     void DrawJournals();
+    bool BrowsingJournals() const;
+    int32 JournalIndex = 0;
+    float JournalPosition = 0.f;
+    TArray<FName> JournalJumps;
+    void DrawCameraSettings();
+    void ReadCameraSlider();
+    int32 DraggedSlider = INDEX_NONE;
     void DrawBook();
     void DrawNaming();
     void DrawOpeningBackdrop(float Darkness);
@@ -139,6 +145,14 @@ private:
     UPROPERTY() TObjectPtr<URebirthPreferences> Preferences;
     UPROPERTY() TArray<TObjectPtr<URebirthProfile>> Profiles;
     TArray<bool> OccupiedSlots;
+    TArray<FString> SlotDates, SlotProgress, PageLines;
+    int32 CachedPage = INDEX_NONE;
+    TArray<FName> Choices, NameSlots;
+    TWeakObjectPtr<class UGameViewportClient> TitleViewport;
+    FIntPoint LogoViewport = FIntPoint::ZeroValue;
+    float LogoOpacity = -1.f;
+    bool HasOpaqueBackground() const;
+    UPROPERTY(Transient) TMap<FName, TObjectPtr<USoundBase>> MenuSounds;
 
     double JournalScreenStartedAt = 0.0;
     double FadeStartedAt = 0.0;

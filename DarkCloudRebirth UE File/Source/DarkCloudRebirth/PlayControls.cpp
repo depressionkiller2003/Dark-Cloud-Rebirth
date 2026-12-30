@@ -31,8 +31,12 @@ void ARebirthPlayControls::DrawHUD()
     Super::DrawHUD();
     if(!Canvas || !PlayerOwner) return;
     const bool Paused=UGameplayStatics::IsGamePaused(this);
-    if(!Paused && FPlatformTime::Seconds()>=NoticeUntil) return;
-    const FString Label=Paused ? TEXT("Paused     |     Options / P to resume") : TEXT("Georama is not available in this terrain preview");
+    const auto* Preview = Cast<ANorunePreviewController>(PlayerOwner);
+    const bool Shoulder = Preview && Preview->IsShoulderPreview();
+    const bool Notice = FPlatformTime::Seconds() < NoticeUntil;
+    if(!Paused && !Notice && !Shoulder) return;
+    const FString Label=Paused ? TEXT("Paused     |     Options / P to resume") : Notice ?
+        TEXT("Georama is not available in this terrain preview") : TEXT("Lock-on preview     |     L1 / C to return");
     const float Scale=FMath::Max(.75f,Canvas->SizeY/660.f);
     float W=0,H=0;
     GetTextSize(Label,W,H,nullptr,Scale);

@@ -26,6 +26,11 @@ ARebirthShrineCinematic::ARebirthShrineCinematic()
 void ARebirthShrineCinematic::BeginPlay()
 {
     Super::BeginPlay();
+    CameraKeyIndex = 0;
+    CandleComponents.Reset(CandleLights.Num());
+    for (const auto& Candle : CandleLights)
+        CandleComponents.Emplace(Candle ? Candle->FindComponentByClass<UPointLightComponent>() : nullptr);
+    RitualComponent = RitualLight ? RitualLight->FindComponentByClass<UPointLightComponent>() : nullptr;
     if (auto* PC = UGameplayStatics::GetPlayerController(this, 0))
     {
         PC->bShowMouseCursor = false;
@@ -53,9 +58,6 @@ void ARebirthShrineCinematic::BeginPlay()
         {
             Journey = Loaded;
             if (RebirthJournal::IsManual(Slot)) Journey->SourceJournal = Slot;
-            const TCHAR* Mode = URL.GetOption(TEXT("SaveMode="), TEXT("On"));
-            SaveMode = FCString::Stricmp(Mode, TEXT("Off")) == 0 ? ERebirthAutoSave::Off :
-                FCString::Stricmp(Mode, TEXT("Classic")) == 0 ? ERebirthAutoSave::Classic : ERebirthAutoSave::On;
             Elapsed = Journey->ShrineSeconds;
             LastCheckpoint = RebirthJournal::CheckpointAt(Elapsed);
             bSeekOnFirstTick = Elapsed > 0;
@@ -86,28 +88,23 @@ void ARebirthShrineCinematic::Tick(float DeltaSeconds)
     {
         SetActorTickEnabled(false);
         FString ReturnOptions;
-        if (Journey && SaveMode != ERebirthAutoSave::Off)
+        if (Journey && !RebirthJournal::SaveCheckpoint(Journey, FMath::RoundToInt(Duration), true))
         {
-            const bool Classic = SaveMode == ERebirthAutoSave::Classic;
-            if (Classic || !RebirthJournal::SaveCheckpoint(Journey, SaveMode, FMath::RoundToInt(Duration), true))
-            {
-                // Only an explicit confirmation may write to the original manual journal.
-                ReturnOptions = FString::Printf(TEXT("SaveShrine=%d?JournalCreated=%lld"),
-                    Journey->SourceJournal, Journey->CreatedAt.GetTicks());
-                if (!Classic) ReturnOptions += TEXT("?SaveFailed=1");
-            }
+            // A failed automatic write may only update a manual journal with explicit confirmation.
+            ReturnOptions = FString::Printf(TEXT("SaveShrine=%d?JournalCreated=%lld?SaveFailed=1"),
+                Journey->SourceJournal, Journey->CreatedAt.GetTicks());
         }
         UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/TitleScreen/L_TitleScreen")), true, ReturnOptions);
         return;
     }
     Elapsed = FMath::Fmod(Elapsed + (HoldTime >= 0 ? 0.f : DeltaSeconds), FMath::Max(1.f, Duration));
-    if (Journey && SaveMode == ERebirthAutoSave::On)
+    if (Journey)
     {
         const int32 Minute = RebirthJournal::CheckpointAt(Elapsed);
         if (Minute > LastCheckpoint)
         {
             LastCheckpoint = Minute;
-            if (!RebirthJournal::SaveCheckpoint(Journey, SaveMode, Minute, false))
+            if (!RebirthJournal::SaveCheckpoint(Journey, Minute, false))
                 UE_LOG(LogTemp, Warning, TEXT("Unable to save the shrine checkpoint at %d seconds."), Minute);
         }
     }
@@ -122,8 +119,12 @@ void ARebirthShrineCinematic::Tick(float DeltaSeconds)
         }
         if (Captured && CaptureWait > 22.f) FPlatformMisc::RequestExit(false);
     }
-    int32 Index = 0;
-    while (Index + 1 < CameraKeys.Num() && CameraKeys[Index + 1].Time <= Elapsed) ++Index;
+    // Keep the last key at or before film time. Restart on a loop or backwards seek.
+    if (!CameraKeys.IsValidIndex(CameraKeyIndex) || CameraKeys[CameraKeyIndex].Time > Elapsed)
+        CameraKeyIndex = 0;
+    while (CameraKeyIndex + 1 < CameraKeys.Num() && CameraKeys[CameraKeyIndex + 1].Time <= Elapsed)
+        ++CameraKeyIndex;
+    const int32 Index = CameraKeyIndex;
     const auto& A = CameraKeys[Index];
     const auto& B = CameraKeys[FMath::Min(Index + 1, CameraKeys.Num() - 1)];
     const float Alpha = A.Shot == B.Shot ? FMath::Clamp((Elapsed - A.Time) / FMath::Max(.0001f, B.Time - A.Time), 0.f, 1.f) : 0.f;
@@ -160,9 +161,9 @@ void ARebirthShrineCinematic::Tick(float DeltaSeconds)
         * (1.f - FMath::SmoothStep(172.52f, 174.24f, Elapsed));
     const float Summon = FMath::SmoothStep(183.63f, 187.9f, Elapsed)
         * (1.f - FMath::SmoothStep(195.6f, 200.2f, Elapsed));
-    for (int32 I = 0; I < CandleLights.Num(); ++I)
-        if (CandleLights[I]) CandleLights[I]->FindComponentByClass<UPointLightComponent>()->SetIntensity(1700.f * (1.f + 1.5f * Strike + .65f * Summon + .07f * FMath::Sin(Elapsed * 8.7f + I * 2.3f) + .035f * FMath::Sin(Elapsed * 17.1f + I)));
-    if (RitualLight) RitualLight->FindComponentByClass<UPointLightComponent>()->SetIntensity(18000.f * (1.f + 4.f * Strike + 2.f * Summon + .16f * FMath::Sin(Elapsed * .8f)));
+    for (int32 I = 0; I < CandleComponents.Num(); ++I)
+        if (auto* Light = CandleComponents[I].Get()) Light->SetIntensity(1700.f * (1.f + 1.5f * Strike + .65f * Summon + .07f * FMath::Sin(Elapsed * 8.7f + I * 2.3f) + .035f * FMath::Sin(Elapsed * 17.1f + I)));
+    if (auto* Light = RitualComponent.Get()) Light->SetIntensity(18000.f * (1.f + 4.f * Strike + 2.f * Summon + .16f * FMath::Sin(Elapsed * .8f)));
     if (auto* PC = UGameplayStatics::GetPlayerController(this, 0))
     {
         const float Fade = FMath::Max(1.f - FMath::Clamp(Elapsed / 1.4f, 0.f, 1.f), FMath::Clamp((Elapsed - Duration + 2.f) / 2.f, 0.f, 1.f));

@@ -4,7 +4,6 @@
 #include "ShrineCinematic.generated.h"
 
 class URebirthProfile;
-enum class ERebirthAutoSave : uint8;
 class ACameraActor;
 class APointLight;
 
@@ -36,11 +35,13 @@ public:
     UPROPERTY(EditAnywhere) float Duration = 80;
 private:
     UPROPERTY(Transient) TObjectPtr<URebirthProfile> Journey;
-    ERebirthAutoSave SaveMode{};
     int32 LastCheckpoint = 0;
     bool bSeekOnFirstTick = false;
     float Elapsed = 0;
     int32 CurrentShot = INDEX_NONE;
+    int32 CameraKeyIndex = 0;
+    TArray<TWeakObjectPtr<class UPointLightComponent>> CandleComponents;
+    TWeakObjectPtr<class UPointLightComponent> RitualComponent;
     float HoldTime = -1;
     float CaptureWait = 0;
     FString CapturePath;

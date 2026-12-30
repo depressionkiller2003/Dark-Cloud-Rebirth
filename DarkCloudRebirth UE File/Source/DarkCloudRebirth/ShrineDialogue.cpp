@@ -118,6 +118,10 @@ void AShrineDialogue::BeginPlay()
             UE_LOG(LogTemp, Warning, TEXT("SHRINE_DIALOGUE split long line for %s"), *Cue.Speaker);
             continue;
         }
+        Cue.RowGlyphs.Reserve(Cue.Count);
+        for (const FString& Row : Cue.Rows)
+            for (TCHAR Letter : Row) Cue.RowGlyphs.Add(Glyphs.FindChecked(Letter));
+        Cue.RevealRate = Cue.Rate<=0 ? 0 : FMath::Max(Cue.Rate, Cue.Count/FMath::Max(.1f,float(Cue.End-Cue.Start)-.44f));
         Cues.Add(MoveTemp(Cue));
     }
     UE_LOG(LogTemp, Display, TEXT("SHRINE_DIALOGUE loaded %d cues, %d glyphs, actor %d"), Cues.Num(), Glyphs.Num(), Film.IsValid());
@@ -152,17 +156,23 @@ void AShrineDialogue::DrawHUD()
         const float V[]={0,85,99,137,151,208};
         const float X[]={-W*.5f,-W*.5f+104,Tail-52,Tail+52,W*.5f-104,W*.5f};
         const float Y[]={-H*.5f-60,-H*.5f+25,-19,19,H*.5f-25,H*.5f+32};
+        float ScreenX[6], ScreenY[6];
+        for (int32 Edge=0; Edge<6; ++Edge)
+        {
+            ScreenX[Edge]=FMath::RoundToFloat(Ox+X[Edge]*Zoom);
+            ScreenY[Edge]=FMath::RoundToFloat(Oy+Y[Edge]*Zoom);
+        }
         for (int32 i=0;i<5;i++) for(int32 j=0;j<5;j++)
         {
             const float U1 = i==2 && Cue.Tail<0 ? 200 : U[i];
             const float U2 = i==2 && Cue.Tail<0 ? 304 : U[i+1];
-            const float Ax = FMath::RoundToFloat(Ox+X[i]*Zoom);
-            const float Ay = FMath::RoundToFloat(Oy+Y[j]*Zoom);
-            DrawTexture(Parchment,Ax,Ay,FMath::RoundToFloat(Ox+X[i+1]*Zoom)-Ax,
-                FMath::RoundToFloat(Oy+Y[j+1]*Zoom)-Ay,U1/1024,(V[j])/208,(U2-U1)/1024,
+            const float Ax = ScreenX[i], Ay = ScreenY[j];
+            DrawTexture(Parchment,Ax,Ay,ScreenX[i+1]-Ax,
+                ScreenY[j+1]-Ay,U1/1024,(V[j])/208,(U2-U1)/1024,
                 (V[j+1]-V[j])/208,FLinearColor(1,1,1,Alpha));
         }
-        const float Rate = Cue.Rate<=0 ? 0 : FMath::Max(Cue.Rate, Cue.Count/FMath::Max(.1f,float(Cue.End-Cue.Start)-.44f));
+        const float Rate = Cue.RevealRate;
+        int32 GlyphIndex = 0;
         int32 Visible = Rate==0 ? Cue.Count : FMath::Max(0,FMath::FloorToInt((Age-.104f)*Rate));
         const float Em = Zoom*Cue.Size/100;
         float Baseline = Oy+Zoom*(Cue.Size*.295f-(Cue.Rows.Num()-1)*Leading*.5f);
@@ -172,7 +182,7 @@ void AShrineDialogue::DrawHUD()
             for (TCHAR Letter : Row)
             {
                 if (--Visible<0) break;
-                const FVector2D& Glyph = Glyphs.FindChecked(Letter);
+                const FVector2D& Glyph = Cue.RowGlyphs[GlyphIndex++];
                 const int32 Id = FMath::RoundToInt(Glyph.X);
                 if (Letter!=' ')
                 {

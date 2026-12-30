@@ -12,6 +12,8 @@ struct FShrineLine
     float X = .5f, Y = .8f, Tail = -1, Rate = 0;
     FString Speaker;
     TArray<FString> Rows;
+    TArray<FVector2D> RowGlyphs;
+    float RevealRate = 0.f;
     float Size = 0, Width = 0;
     int32 Count = 0;
 };
