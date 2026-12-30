@@ -2,6 +2,11 @@
 
 These entries describe earlier Windows previews. See [the playtest guide](README.md) for current controls and save behaviour. See [credits](CREDITS.txt) for artwork and audio sources.
 
+## 0.6.3 — Controller menu fixes
+
+- Show “Cross = Select” on the main menu and separate button labels from actions elsewhere.
+- Cross enters the first available setting. Up and Down stay within the panel, Left and Right adjust values, and Circle returns to categories. Borderless mode skips the locked resolution row.
+
 ## 0.6.2 — PlayStation controller support
 
 - Added native Windows input and menu prompts for DualShock 4 and DualSense.
@@ -20,16 +25,16 @@ These entries describe earlier Windows previews. See [the playtest guide](README
 - Added the full Dark Shrine sequence with 13 dancers, automatic dialogue and 33 spoken lines across four characters.
 - Added a shared autosave above ten manual journals. Confirmed save deletion now removes the selected save without creating a backup.
 
-## 0.5.0 â€” 28 November 2026
+## 0.5.0 — 28 November 2026
 
 - Updated the intro logo and added navigation, confirmation and cancellation sounds from the original menu sound bank.
 - Added journal management with confirmation and a backup before removal. Later versions changed the deletion behaviour.
 
-## 0.4.0 â€” 28 November 2026
+## 0.4.0 — 28 November 2026
 
 - Redesigned the green stone naming screen with alphabet and symbol layouts, cursor editing, insert and overwrite modes, a character profile and name confirmation.
 
-## 0.3.0 â€” 27 November 2026
+## 0.3.0 — 27 November 2026
 
 - Added the original opening-book sequence and remastered naming presentation with a Toan portrait.
 

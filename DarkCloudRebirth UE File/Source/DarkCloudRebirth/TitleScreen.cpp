@@ -468,12 +468,16 @@ void ARebirthTitleHUD::Navigate(int32 Direction)
         PlayCue(TEXT("MenuMove"));
         return;
     }
-    const int32 Count = SelectionCount();
+    const bool InOptions = Screen == ERebirthScreen::Options;
+    const bool InList = InOptions && Selected >= OptionsTabs;
+    const int32 First = InList ? OptionsTabs : 0;
+    const int32 Count = InOptions && !InList ? OptionsTabs : SelectionCount() - First;
     for (int32 Attempts = 0; Attempts < Count; ++Attempts)
     {
-        Selected = (Selected + Direction + Count) % Count;
+        Selected = First + (Selected - First + Direction + Count) % Count;
         if (SelectionEnabled(Selected)) break;
     }
+    if (InOptions && !InList) OptionsTab = Selected;
     PlayCue(TEXT("MenuMove"));
 }
 
@@ -669,6 +673,12 @@ void ARebirthTitleHUD::Back()
     {
         if (auto* Settings = GEngine->GetGameUserSettings()) Settings->LoadSettings(true);
         if (!SavePreferences()) return;
+        if (Selected >= OptionsTabs)
+        {
+            Selected = OptionsTab;
+            PlayCue(TEXT("MenuBack"));
+            return;
+        }
     }
     if (Screen == ERebirthScreen::ConfirmProgress) Status = TEXT("Progress unchanged. Load your journal to replay the shrine.");
     const FString SaveError = Status;
@@ -749,7 +759,14 @@ void ARebirthTitleHUD::ActivateSelection()
     }
     if (Screen == ERebirthScreen::Options)
     {
-        if (Selected < OptionsTabs) OptionsTab = Selected;
+        if (Selected < OptionsTabs)
+        {
+            OptionsTab = Selected;
+            for (int32 Row = OptionsTabs; Row < SelectionCount(); ++Row)
+            {
+                if (SelectionEnabled(Row)) { Selected = Row; break; }
+            }
+        }
         else if (Selected == SelectionCount() - 1) Back();
         else if (OptionsTab == 0 && Selected == 10)
         {
@@ -1316,12 +1333,12 @@ void ARebirthTitleHUD::DrawInterface()
                 Text(TEXT("Keyboard"), 822, 360, 28, Ink);
                 Text(RebirthPad::Native() ? TEXT("PS4 / PS5") : TEXT("Controller"), 1220, 360, 28, Ink);
                 Panel(1015, 349, 1, 230, FadedInk.CopyWithNewOpacity(.40f));
-                Text(TEXT("Navigate    Arrows / WASD"), 822, 423, 22, Ink);
-                Text(TEXT("Navigate    D-pad / Left stick"), 1220, 423, 22, Ink);
-                Text(TEXT("Confirm    Enter / Space"), 822, 482, 22, Ink);
-                Text(TEXT("Confirm    A / Cross"), 1220, 482, 22, Ink);
-                Text(TEXT("Back    Esc / Backspace"), 822, 541, 22, Ink);
-                Text(TEXT("Back    B / Circle"), 1220, 541, 22, Ink);
+                Text(TEXT("Arrows / WASD = Navigate"), 822, 423, 22, Ink);
+                Text(TEXT("D-pad / Left stick = Navigate"), 1220, 423, 22, Ink);
+                Text(TEXT("Enter / Space = Select"), 822, 482, 22, Ink);
+                Text(RebirthPad::Native() ? TEXT("Cross = Select") : TEXT("A = Select"), 1220, 482, 22, Ink);
+                Text(TEXT("Esc / Backspace = Back"), 822, 541, 22, Ink);
+                Text(RebirthPad::Native() ? TEXT("Circle = Back") : TEXT("B = Back"), 1220, 541, 22, Ink);
                 Button(TEXT("Back"), 4, 1030, 660, 385, 46);
             }
         }
@@ -1338,8 +1355,12 @@ void ARebirthTitleHUD::DrawInterface()
         }
     }
     if (!Status.IsEmpty()) Text(Status, 800, 808, 20, Gold);
-    Text(RebirthPad::Native() ? TEXT("Cross   Confirm      Circle   Back      Options   Pause      Share / Create   Georama") : TEXT("Arrows / D-pad: navigate     Enter / A: confirm     Esc / B: back"),
-        800, 858, 18, Muted);
+    if (Screen == ERebirthScreen::Options && Selected >= OptionsTabs && RebirthPad::Native() && VideoConfirmDeadline <= 0.0 && OptionsTab != 2)
+        Text(TEXT("Up / Down = Navigate     |     Left / Right = Adjust     |     Cross = Select     |     Circle = Back"), 800, 858, 18, Muted);
+    else if (Screen == ERebirthScreen::Menu)
+        Text(RebirthPad::Native() ? TEXT("Cross = Select") : TEXT("Enter / A = Select"), 800, 858, 21, Cream);
+    else
+        Text(RebirthPad::Native() ? TEXT("Cross = Select     |     Circle = Back") : TEXT("Enter / A = Select     |     Esc / B = Back"), 800, 858, 18, Muted);
 }
 
 void ARebirthTitleHUD::DrawOpeningBackdrop(float Darkness)
@@ -1387,7 +1408,7 @@ void ARebirthTitleHUD::DrawBook()
     {
         const float Pulse = 0.65f + 0.35f * FMath::Sin(static_cast<float>(FPlatformTime::Seconds()) * 2.5f);
         Text(TEXT("v"), 800, 808, 23, Gold.CopyWithNewOpacity(Pulse));
-        Caption(RebirthPad::Native() ? TEXT("CROSS   CONTINUE     CIRCLE   BACK     L1 / R1   TURN PAGE") : TEXT("ENTER / A: CONTINUE     ESC / B: PREVIOUS"), 800, 864, 14, Cream.CopyWithNewOpacity(0.65f));
+        Caption(RebirthPad::Native() ? TEXT("Cross = Continue     |     Circle = Back     |     L1 / R1 = Turn page") : TEXT("ENTER / A: CONTINUE     ESC / B: PREVIOUS"), 800, 864, 14, Cream.CopyWithNewOpacity(0.65f));
         if (bInputReady)
             AddHitBox(UIOrigin + FVector2D(0, 590) * UIScale, FVector2D(1600, 250) * UIScale, TEXT("BookNext"), true);
     }
@@ -1486,7 +1507,7 @@ void ARebirthTitleHUD::DrawNaming()
     DrawNameControl(TEXT("Clear"), 56, true);
     DrawNameControl(TEXT("Back"), 59, true);
     if (!Status.IsEmpty()) Caption(Status, 800, 879, 17, Gold);
-    else Caption(RebirthPad::Native() ? TEXT("CROSS   ENTER     SQUARE   ERASE     L1 / R1   CURSOR     TRIANGLE   DECIDE     CIRCLE   BACK") : TEXT("ARROWS / D-PAD: SELECT    ENTER / A: ENTER    ESC / B: BACK    TYPE TO EDIT"), 800, 879, 14, Cream);
+    else Caption(RebirthPad::Native() ? TEXT("Cross = Enter   |   Square = Erase   |   L1 / R1 = Cursor   |   Triangle = Decide   |   Circle = Back") : TEXT("ARROWS / D-PAD: SELECT    ENTER / A: ENTER    ESC / B: BACK    TYPE TO EDIT"), 800, 879, 14, Cream);
     if (bNameProfile)
     {
         Panel(0, 0, 1600, 900, FLinearColor(0, 0, 0, 0.68f));
@@ -1494,7 +1515,7 @@ void ARebirthTitleHUD::DrawNaming()
         Text(TEXT("Boy from Norune"), 800, 379, 33, Cream);
         Text(PendingHeroName.IsEmpty() ? TEXT("Toan") : PendingHeroName, 800, 441, 36, Gold);
         Caption(TEXT("His adventure begins in Norune Village."), 800, 497, 21, Cream);
-        Caption(RebirthPad::Native() ? TEXT("CROSS OR CIRCLE TO RETURN") : TEXT("ENTER / A OR ESC / B TO RETURN"), 800, 553, 15, Cream);
+        Caption(RebirthPad::Native() ? TEXT("Cross / Circle = Return") : TEXT("ENTER / A OR ESC / B TO RETURN"), 800, 553, 15, Cream);
         if (bInputReady) AddHitBox(UIOrigin + FVector2D(490, 320) * UIScale, FVector2D(620, 270) * UIScale, TEXT("ProfileClose"), true, 10);
     }
 }
@@ -1595,7 +1616,7 @@ void ARebirthTitleHUD::DrawJournals()
     }
     Button(TEXT("Back"), BackIndex, 113, 808, 186, 54);
     if (!Manage) Button(TEXT("Delete File"), DeleteIndex, 1248, 808, 240, 54);
-    Caption(Status.IsEmpty() ? RebirthPad::Native() ? FString(TEXT("D-pad   Select      Cross   Confirm      Circle   Back")) : FString(TEXT("Up / Down     Select      â€¢      Enter / A     Confirm      â€¢      Esc / B     Back")) : Status,
+    Caption(Status.IsEmpty() ? RebirthPad::Native() ? FString(TEXT("D-pad = Navigate     |     Cross = Select     |     Circle = Back")) : FString(TEXT("Up / Down = Navigate     |     Enter / A = Select     |     Esc / B = Back")) : Status,
         777, 836, 18, Status.IsEmpty() ? Secondary : Gold);
 
     const float Entrance = FMath::SmoothStep(0.0f, 0.22f,

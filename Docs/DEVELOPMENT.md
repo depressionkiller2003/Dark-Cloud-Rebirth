@@ -8,6 +8,8 @@ Run the following from the repository root with a C++17 compiler.
 
     g++ -std=c++17 -I"DarkCloudRebirth UE File/Source/DarkCloudRebirth" Tests/Menu.cpp -o menu-test
     ./menu-test
+    g++ -std=c++17 -I"DarkCloudRebirth UE File/Source/DarkCloudRebirth" Tests/PlayStation.cpp -o pad-test
+    ./pad-test
 
 ## Unreal workstation
 

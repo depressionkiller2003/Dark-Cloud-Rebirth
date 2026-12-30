@@ -1,4 +1,10 @@
-# 0.6.2 build report
+# 0.6.3 build report
+
+The installed Windows shipping executable matched the build output. Local menu and simulated controller checks passed. A separate test of the menu logic covered category entry, VSync, borderless resolution, confirmation choices, audio values, Controls and Saving.
+
+A live controller test is pending. Verify that Cross selects a setting, Circle returns to categories and applied settings persist after restart.
+
+## 0.6.2 build report
 
 The Windows shipping executable compiled and matched the installed copy. Menu and simulated controller tests passed locally, including button mappings, stick dead zones, held-button behaviour and reconnect handling.
 
@@ -25,6 +31,6 @@ The menu limit and resolution controls still need a live GPU retest. Norune terr
 
 ## Local package fingerprint
 
-The full-cast playtest ZIP is retained locally. Its SHA-256 is
+The historical 0.6.0 full-cast ZIP had SHA-256
 
     18259a3acf7b09f9b41b2f0a71c5d14bc6a5eaa447c03bba3042eb22a02f2447
