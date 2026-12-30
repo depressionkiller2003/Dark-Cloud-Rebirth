@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Norune Village · Dark Cloud Rebirth</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at center,#183031,#071116 85%);color:#fce6c0;font:16px Georgia,serif}
+main{min-height:100dvh;display:grid;justify-items:center;align-content:center;gap:12px;padding:12px}
+img{display:block;width:min(calc(100vw - 24px),calc(100dvh - 84px));box-shadow:0 8px 35px #0009}
+a{cursor:zoom-in}nav{display:flex;gap:4px;border-radius:30px;padding:3px;border:1px solid #84683c;background:#101d20}
+button{color:inherit;font:inherit;border:0;padding:8px 20px;border-radius:22px;background:transparent;cursor:pointer}
+button[aria-pressed=true]{background:#e8c281;color:#182121}
+button:focus-visible,a:focus-visible{outline:2px solid white;outline-offset:2px}
+</style>
+<main>
+ <a id="full" href="Norune%20Village.png" target="_blank" title="View full size">
+  <img id="map" src="Norune%20Village.png" alt="Norune Village in the southwestern valley beneath the windmill. Mist covers the unexplored mainland.">
+ </a>
+ <nav aria-label="Map style">
+  <button aria-pressed="true" data-src="Norune%20Village.png">Illustration</button>
+  <button aria-pressed="false" data-src="PlayerMap.png">Terrain</button>
+ </nav>
+</main>
+<script>
+const choices=document.querySelectorAll('button');
+for(const choice of choices)choice.onclick=()=>{
+ for(const b of choices)b.setAttribute('aria-pressed',String(b===choice));
+ document.getElementById('map').src=choice.dataset.src;
+ document.getElementById('full').href=choice.dataset.src;
+};
+</script></html>

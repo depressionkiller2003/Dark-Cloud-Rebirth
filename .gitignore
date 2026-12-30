@@ -1,0 +1,36 @@
+# Only reviewed source trees and documentation enter this repository.
+/*
+!/.gitignore
+!/README.md
+!/CHANGELOG.md
+!/CREDITS.txt
+!/.github/
+!/Tests/
+!/Docs/
+/Docs/*
+!/Docs/BUILD_STATUS.md
+!/Docs/DISTRIBUTION_RIGHTS.md
+!/Docs/DEVELOPMENT.md
+!/DarkCloudRebirth UE File/
+/DarkCloudRebirth UE File/*
+!/DarkCloudRebirth UE File/Source/
+!/DarkCloudRebirth UE File/DarkCloudRebirth.uproject
+!/DarkCloudRebirth UE File/Config/
+/DarkCloudRebirth UE File/Config/*
+!/DarkCloudRebirth UE File/Config/DefaultInput.ini
+!/DarkCloudRebirth UE File/Config/DefaultGame.ini
+!/DarkCloudRebirth UE File/Config/DefaultEngine.example.ini
+!/Tools/
+/Tools/*
+!/Tools/PlayLatestGame.cs
+!/Tools/ShrineEditor.cs
+!/Tools/Add-WindowsSetup.ps1
+!/Tools/Mainland/
+__pycache__/
+*.pyc
+*.log
+*.exe
+*.dll
+*.zip
+*.sav
+.env*

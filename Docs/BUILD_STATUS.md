@@ -1,0 +1,18 @@
+# 0.6.0 build report
+
+The first source snapshot corresponds to the local full-cast Windows preview. Earlier versions are documented milestones. These results come from local build records, not a fresh Unreal run.
+
+| Evidence | Result |
+| --- | --- |
+| ShrineFinalVoices / Package.log | Windows packaging succeeded with AutomationTool exit code 0 |
+| JournalSlots / Tests.log | Six tests passed for cursor editing, name validation, profile round-trip, autosave, deletion and minute checkpoints |
+| Opening content | 292 seconds, one lead and twelve supporting dancers. Flagg 11 lines, priest 15, Seda 1 and Dark Genie 6 |
+| Local Norune checks | 35 FBX round trips and 59 texture maps checked. Both Blender projects reopened |
+
+The menu limit and resolution controls still need a live GPU retest. Norune terrain integration and traversal remain in development. The Windows package ends after Dark Shrine.
+
+## Local package fingerprint
+
+The full-cast playtest ZIP is retained locally. Its SHA-256 is
+
+    18259a3acf7b09f9b41b2f0a71c5d14bc6a5eaa447c03bba3042eb22a02f2447

@@ -1,0 +1,18 @@
+name: Source checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  menu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate project descriptor
+        run: python3 -m json.tool "DarkCloudRebirth UE File/DarkCloudRebirth.uproject" > /dev/null
+      - name: Test frame limits and resolution scale
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -I"DarkCloudRebirth UE File/Source/DarkCloudRebirth" Tests/Menu.cpp -o /tmp/menu-test
+          /tmp/menu-test

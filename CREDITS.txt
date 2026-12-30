@@ -1,0 +1,31 @@
+Dark Cloud Rebirth - Credits and third-party materials
+
+Dark Cloud Rebirth is an unofficial fan project. It is not affiliated with
+or endorsed by Level-5, Sony Interactive Entertainment, or Epic Games.
+
+Project direction and custom contributions: depressionkiller2003.
+Development assistance: OpenAI Codex.
+Dark Cloud Rebirth uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere.
+Unreal® Engine, Copyright 1998 – 2026, Epic Games, Inc. All rights reserved. See the bundled NOTICES.txt.
+
+The original Dark Cloud was developed by Level-5 and published by Sony
+Computer Entertainment. Names, characters, artwork, audio, animations and
+other material originating in the original game remain third-party material.
+This preview incorporates or references some of that material. The project
+makes no ownership claim over it.
+
+Microsoft Visual C++ Redistributable and Georgia typography are Microsoft
+materials, subject to applicable Microsoft terms. No separate grant of rights
+over third-party content is made by this file.
+
+These credits describe attribution. They do not establish permission to
+redistribute the game or any of the third-party materials.
+
+Early preview artwork and audio
+
+The project lead supplied the title and main-menu concepts. OpenAI image generation
+was used for the journal cover, book backdrop, Toan portrait and green naming
+texture, with original game artwork among the references.
+The logo chime and selected theme came from Dark Cloud. The 0.5.0 navigation,
+confirmation and cancellation samples came from sysa_m bank 122, entries 24–26.
+Keep the bundled engine and third-party notices with the package.

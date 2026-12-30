@@ -1,0 +1,35 @@
+# Dark Cloud Rebirth
+
+An unofficial fan project built with Unreal Engine 5.8 for Windows. The current playtest covers the main menu, opening storybook, character naming and the fully voiced Dark Shrine. The 4-minute 52-second cinematic returns to the title screen. Norune Village is in development.
+
+**v0.6.0 · Private source preview · Unreal Engine 5.8 · Windows x64**
+
+[Release history](CHANGELOG.md) · [Build report](Docs/BUILD_STATUS.md) · [Development](Docs/DEVELOPMENT.md) · [Credits](CREDITS.txt)
+
+This repository tracks the C++ project, menu tests, Windows tooling and mainland development scripts. The playable package, Unreal content, voice recordings, saves and raw build logs stay local. A checkout alone cannot run the game.
+
+| Milestone | Delivered |
+| --- | --- |
+| 0.1–0.2 | Title screen, journals and opening book |
+| 0.3–0.4 | Book sequence, portrait and editable naming screen |
+| 0.5 | Menu audio and journal management |
+| 0.6 | Dark Shrine, timed dialogue, 33 voice cues, autosave and display controls |
+
+## Play the local build
+
+Run **DarkCloudRebirth.exe** from the project root. Keep the two game folders inside **Distribution â†’ Latest Game â†’ Windows** together. The launcher needs both DarkCloudRebirth and Engine.
+
+Select **New Game**, choose an empty journal, read the book and confirm a name. To watch just the cinematic, use **Mini Builds â†’ Test Dark Shrine Standalone.cmd**.
+
+The local build has ten manual journals and one shared autosave. With autosave on, the cinematic saves every minute and at completion. Deleting a save requires confirmation and creates no backup.
+
+## Playtest checklist
+
+1. Check the intro chime, menu transition, music loop and volume controls.
+2. Try mouse, keyboard and controller. Resize the window and check labels and click targets.
+3. Cancel name confirmation and check that no journal was created. Confirm a name, restart and verify that it persists and other journals are unchanged.
+4. Check the dialogue bubbles, voices and return to the title screen. Test resuming an unfinished autosave.
+
+If files are missing, extract the full Windows package and keep its directory structure intact. For missing journals, check the Windows account and the test profile used. Report the build, Windows version, GPU, resolution, input device, exact error and steps to reproduce it.
+
+See [distribution notes](Docs/DISTRIBUTION_RIGHTS.md) before sharing project materials.
